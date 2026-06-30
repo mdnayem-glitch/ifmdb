@@ -111,77 +111,70 @@ export const updatePlatformSetting = async (req: userInterface, res: Response, n
 
 // ============ VENDOR APPLICATIONS ============
 
-// Pre-payment validation - check unique fields before payment
-const INDIA_PHONE_REGEX = /^(?:\+?91)?[6-9]\d{9}$/;
-const GST_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-
 export const validateVendorApplication = async (req: userInterface, res: Response, next: NextFunction) => {
   try {
-    const { email, phone, gstNumber, country } = req.body;
+    const { vendorName, businessType, gstNumber, country, address, email, phone } = req.body;
 
+    const parsed = vendorCreateValidation.safeParse({
+      vendorName,
+      businessType,
+      gstNumber,
+      country,
+      address,
+      email,
+      phone,
+    });
+
+    if (!parsed.success) {
+      const errors = parsed.error.errors.map((e) => e.message);
+      return res.status(400).json({
+        success: false,
+        statusCode: 400,
+        message: errors[0],
+        errors,
+        isValid: false,
+      });
+    }
+
+    const { email: validatedEmail, phone: validatedPhone, gstNumber: validatedGst } = parsed.data;
     const errors: string[] = [];
 
-    // Format validations
-    if (phone) {
-      const isIndia = !country || country === 'IN';
-      if (isIndia) {
-        if (!INDIA_PHONE_REGEX.test(phone.replace(/\s/g, ''))) {
-          errors.push('Invalid Indian mobile number (10 digits starting with 6–9)');
-        }
-      } else {
-        const digits = phone.replace(/\D/g, '');
-        if (digits.length < 7 || digits.length > 15) {
-          errors.push('Phone number must be 7–15 digits');
-        }
-      }
-    }
-
-    if (gstNumber && gstNumber.trim()) {
-      if (!GST_REGEX.test(gstNumber.trim().toUpperCase())) {
-        errors.push('Invalid GST number format (e.g. 27ABCDE1234F1Z5)');
-      }
-    }
-
-    if (errors.length > 0) {
-      return res.status(400).json({ success: false, statusCode: 400, message: errors[0], errors, isValid: false });
-    }
-
     // Check email uniqueness
-    if (email) {
+    if (validatedEmail) {
       const existingAppByEmail = await VendorApplication.findOne({ 
-        email, 
+        email: validatedEmail, 
         status: { $in: ['pending', 'approved'] } 
       });
       if (existingAppByEmail) {
         errors.push('An application with this email already exists');
       }
 
-      const existingUserByEmail = await User.findOne({ email, role: 'vendor' });
+      const existingUserByEmail = await User.findOne({ email: validatedEmail, role: 'vendor' });
       if (existingUserByEmail) {
         errors.push('A vendor account with this email already exists');
       }
     }
 
     // Check phone uniqueness
-    if (phone) {
+    if (validatedPhone) {
       const existingAppByPhone = await VendorApplication.findOne({ 
-        phone, 
+        phone: validatedPhone, 
         status: { $in: ['pending', 'approved'] } 
       });
       if (existingAppByPhone) {
         errors.push('An application with this phone number already exists');
       }
 
-      const existingUserByPhone = await User.findOne({ phone, role: 'vendor' });
+      const existingUserByPhone = await User.findOne({ phone: validatedPhone, role: 'vendor' });
       if (existingUserByPhone) {
         errors.push('A vendor account with this phone number already exists');
       }
     }
 
     // Check GST number uniqueness (if provided)
-    if (gstNumber && gstNumber.trim()) {
+    if (validatedGst) {
       const existingAppByGst = await VendorApplication.findOne({ 
-        gstNumber, 
+        gstNumber: validatedGst, 
         status: { $in: ['pending', 'approved'] } 
       });
       if (existingAppByGst) {
@@ -212,10 +205,10 @@ export const validateVendorApplication = async (req: userInterface, res: Respons
 
 export const createVendorApplication = async (req: userInterface, res: Response, next: NextFunction) => {
   try {
-    const { vendorName, businessType, gstNumber, panNumber, address, email, phone, selectedServices, paymentInfo } = req.body;
+    const { vendorName, businessType, gstNumber, panNumber, country, address, email, phone, selectedServices, paymentInfo } = req.body;
 
-    // Validate base fields
-    const validated = vendorCreateValidation.parse({ vendorName, businessType, gstNumber, panNumber, address, email, phone });
+    // Validate base fields (must match pre-payment validation)
+    const validated = vendorCreateValidation.parse({ vendorName, businessType, gstNumber, country, address, email, phone });
 
     // Check if application already exists with this email
     const existingApp = await VendorApplication.findOne({ email, status: { $in: ['pending', 'approved'] } });
