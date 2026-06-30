@@ -2,6 +2,11 @@ import swaggerJSDoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { Application } from 'express';
 
+// Host only — route docs already use paths like /v1/api/...
+const swaggerServerUrl =
+  process.env.API_BASE_URL?.replace(/\/$/, '') ||
+  `http://localhost:${process.env.PORT || 8080}`;
+
 const options: swaggerJSDoc.Options = {
   definition: {
     openapi: '3.0.0',
@@ -19,14 +24,12 @@ const options: swaggerJSDoc.Options = {
     },
     servers: [
       {
-        url: 'http://localhost:8080',
-        description: 'Development server',
+        url: swaggerServerUrl,
+        description:
+          process.env.NODE_ENV === 'production'
+            ? 'Production server'
+            : 'Development server',
       },
-      {
-        url: 'http://localhost:8080',
-        description: 'Production server',
-      }
-   
     ],
     components: {
       securitySchemes: {
