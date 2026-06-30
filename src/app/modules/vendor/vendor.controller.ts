@@ -126,7 +126,7 @@ export const validateVendorApplication = async (req: userInterface, res: Respons
     });
 
     if (!parsed.success) {
-      const errors = parsed.error.errors.map((e) => e.message);
+      const errors = parsed.error.issues.map((e) => e.message);
       return res.status(400).json({
         success: false,
         statusCode: 400,
