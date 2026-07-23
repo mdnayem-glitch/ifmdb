@@ -1,3 +1,4 @@
+import './app/config'; // Load .env then .env.local before anything else
 import express, {Application, Request,Response} from 'express';
 import router from './app/routes';
 import notFound from './app/middlewares/notFound';

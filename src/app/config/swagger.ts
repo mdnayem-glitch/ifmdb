@@ -1,11 +1,13 @@
 import swaggerJSDoc from 'swagger-jsdoc';
 import swaggerUi from 'swagger-ui-express';
 import { Application } from 'express';
+import config from './index';
 
 // Host only — route docs already use paths like /v1/api/...
-const swaggerServerUrl =
-  process.env.API_BASE_URL?.replace(/\/$/, '') ||
-  `http://localhost:${process.env.PORT || 8080}`;
+// Uses API_BASE_URL from .env / .env.local (local overrides production)
+const swaggerServerUrl = config.api_base_url;
+const isLocalServer =
+  swaggerServerUrl.includes('localhost') || swaggerServerUrl.includes('127.0.0.1');
 
 const options: swaggerJSDoc.Options = {
   definition: {
@@ -25,8 +27,9 @@ const options: swaggerJSDoc.Options = {
     servers: [
       {
         url: swaggerServerUrl,
-        description:
-          process.env.NODE_ENV === 'production'
+        description: isLocalServer
+          ? 'Local development server'
+          : config.node_env === 'production'
             ? 'Production server'
             : 'Development server',
       },
