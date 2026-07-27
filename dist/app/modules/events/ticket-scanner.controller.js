@@ -48,7 +48,9 @@ const enumerateEventDays = (startDate, endDate) => {
 const createScannerAccess = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;
     try {
-        const vendorId = (_a = req.user) === null || _a === void 0 ? void 0 : _a._id;
+        const user = req.user;
+        const vendorId = user === null || user === void 0 ? void 0 : user._id;
+        const isAdmin = (user === null || user === void 0 ? void 0 : user.role) === 'admin';
         const { name, email, password, phone, allowedEvents, notes } = req.body;
         if (!vendorId) {
             return res.status(401).json({
@@ -64,21 +66,27 @@ const createScannerAccess = (req, res) => __awaiter(void 0, void 0, void 0, func
                 message: 'A scanner account with this email already exists.',
             });
         }
-        // Validate allowed events belong to this vendor
+        // Validate allowed events belong to this vendor (Event model uses vendorId, not createdBy)
+        let resolvedVendorId = vendorId;
         if (allowedEvents && allowedEvents.length > 0) {
-            const events = yield events_model_1.default.find({
-                _id: { $in: allowedEvents },
-                createdBy: vendorId,
-            });
+            const eventQuery = { _id: { $in: allowedEvents } };
+            if (!isAdmin) {
+                eventQuery.vendorId = vendorId;
+            }
+            const events = yield events_model_1.default.find(eventQuery);
             if (events.length !== allowedEvents.length) {
                 return res.status(400).json({
                     success: false,
                     message: 'Some events do not belong to you or do not exist.',
                 });
             }
+            // For admin-created scanners, bind ownership to the event's vendor
+            if (isAdmin && ((_a = events[0]) === null || _a === void 0 ? void 0 : _a.vendorId)) {
+                resolvedVendorId = events[0].vendorId;
+            }
         }
         const scannerAccess = new ticket_scanner_model_1.TicketScannerAccess({
-            vendorId,
+            vendorId: resolvedVendorId,
             name,
             email: email.toLowerCase(),
             password,
@@ -198,24 +206,30 @@ exports.getScannerAccessById = getScannerAccessById;
  * Update scanner access
  */
 const updateScannerAccess = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a;
     try {
-        const vendorId = (_a = req.user) === null || _a === void 0 ? void 0 : _a._id;
+        const user = req.user;
+        const vendorId = user === null || user === void 0 ? void 0 : user._id;
+        const isAdmin = (user === null || user === void 0 ? void 0 : user.role) === 'admin';
         const { id } = req.params;
         const { name, phone, allowedEvents, notes, isActive, password } = req.body;
-        const scanner = yield ticket_scanner_model_1.TicketScannerAccess.findOne({ _id: id, vendorId });
+        const scannerQuery = { _id: id };
+        if (!isAdmin) {
+            scannerQuery.vendorId = vendorId;
+        }
+        const scanner = yield ticket_scanner_model_1.TicketScannerAccess.findOne(scannerQuery);
         if (!scanner) {
             return res.status(404).json({
                 success: false,
                 message: 'Scanner access not found.',
             });
         }
-        // Validate allowed events if provided
+        // Validate allowed events if provided (Event model uses vendorId, not createdBy)
         if (allowedEvents && allowedEvents.length > 0) {
-            const events = yield events_model_1.default.find({
-                _id: { $in: allowedEvents },
-                createdBy: vendorId,
-            });
+            const eventQuery = { _id: { $in: allowedEvents } };
+            if (!isAdmin) {
+                eventQuery.vendorId = vendorId;
+            }
+            const events = yield events_model_1.default.find(eventQuery);
             if (events.length !== allowedEvents.length) {
                 return res.status(400).json({
                     success: false,
@@ -378,8 +392,9 @@ const scannerLogin = (req, res) => __awaiter(void 0, void 0, void 0, function* (
         else {
             // If no specific events, get all vendor's active events
             allowedEventsData = yield events_model_1.default.find({
-                createdBy: scanner.vendorId,
-                status: 'published',
+                vendorId: scanner.vendorId,
+                isActive: true,
+                status: { $in: ['upcoming', 'ongoing'] },
             }).select('title startDate endDate location posterImage');
         }
         return res.status(200).json({
@@ -435,8 +450,96 @@ const scannerLogout = (req, res) => __awaiter(void 0, void 0, void 0, function* 
 exports.scannerLogout = scannerLogout;
 // ============ TICKET VALIDATION ============
 /**
+ * Resolve a scanned code to an EventETicket.
+ * Supported inputs (what the app / QR / barcode may send):
+ * - bookingReference  e.g. EBKMS39X70NA3CBWH  (shown on frontend barcode)
+ * - ticketNumber      e.g. ETK...
+ * - ticketScannerId   e.g. SCAN...
+ * - QR JSON payload containing any of the above / bookingId
+ */
+const populateTicketBooking = {
+    path: 'bookingId',
+    populate: [
+        { path: 'eventId', select: 'title startDate endDate location vendorId posterImage' },
+        { path: 'userId', select: 'name email phone' },
+    ],
+};
+const findTicketByScanCode = (rawCode) => __awaiter(void 0, void 0, void 0, function* () {
+    const code = String(rawCode || '').trim();
+    if (!code)
+        return null;
+    // If Flutter/scanner returns the full QR JSON string, extract identifiers from it
+    let parsedIds = {};
+    if (code.startsWith('{')) {
+        try {
+            const parsed = JSON.parse(code);
+            parsedIds = {
+                ticketScannerId: parsed.ticketScannerId || parsed.scannerId,
+                ticketNumber: parsed.ticketNumber,
+                bookingId: parsed.bookingId,
+                bookingReference: parsed.bookingReference,
+            };
+        }
+        catch (_a) {
+            // not JSON — treat as plain code
+        }
+    }
+    const candidates = [
+        code,
+        code.toUpperCase(),
+        parsedIds.ticketScannerId,
+        parsedIds.ticketNumber,
+        parsedIds.bookingReference,
+    ].filter(Boolean);
+    // 1) Direct e-ticket match (scanner id / ticket number)
+    let ticket = yield event_booking_model_1.EventETicket.findOne({
+        $or: [
+            { ticketScannerId: { $in: candidates } },
+            { ticketNumber: { $in: candidates } },
+        ],
+    }).populate(populateTicketBooking);
+    if (ticket)
+        return ticket;
+    // 2) QR may embed bookingId
+    if (parsedIds.bookingId && mongoose_1.default.Types.ObjectId.isValid(parsedIds.bookingId)) {
+        ticket = yield event_booking_model_1.EventETicket.findOne({
+            bookingId: parsedIds.bookingId,
+            isUsed: false,
+        })
+            .sort({ createdAt: 1 })
+            .populate(populateTicketBooking);
+        if (!ticket) {
+            ticket = yield event_booking_model_1.EventETicket.findOne({ bookingId: parsedIds.bookingId })
+                .sort({ createdAt: 1 })
+                .populate(populateTicketBooking);
+        }
+        if (ticket)
+            return ticket;
+    }
+    // 3) Frontend barcode uses EventBooking.bookingReference (EBK...)
+    const booking = yield event_booking_model_1.EventBooking.findOne({
+        bookingReference: { $in: candidates },
+    }).select('_id bookingReference');
+    if (!booking)
+        return null;
+    // Prefer an unused ticket for multi-quantity bookings; fall back to any ticket
+    ticket = yield event_booking_model_1.EventETicket.findOne({
+        bookingId: booking._id,
+        isUsed: false,
+    })
+        .sort({ createdAt: 1 })
+        .populate(populateTicketBooking);
+    if (!ticket) {
+        ticket = yield event_booking_model_1.EventETicket.findOne({ bookingId: booking._id })
+            .sort({ createdAt: 1 })
+            .populate(populateTicketBooking);
+    }
+    return ticket;
+});
+/**
  * Validate a ticket by scanning barcode/QR code
- * The barcode contains the bookingReference (e.g., EBKMJMS5WSZY069LI)
+ * Accepts bookingReference (EBK...), ticketNumber (ETK...), ticketScannerId (SCAN...),
+ * or QR JSON containing those fields.
  */
 const validateTicket = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     var _a, _b, _c;
@@ -455,25 +558,15 @@ const validateTicket = (req, res) => __awaiter(void 0, void 0, void 0, function*
                 message: 'Booking reference is required.',
             });
         }
-        // Find the ticket by booking reference (ticketScannerId in EventETicket)
-        const ticket = yield event_booking_model_1.EventETicket.findOne({
-            $or: [
-                { ticketScannerId: bookingReference },
-                { ticketNumber: bookingReference },
-            ],
-        }).populate({
-            path: 'bookingId',
-            populate: [
-                { path: 'eventId', select: 'title startDate endDate location createdBy posterImage' },
-                { path: 'userId', select: 'name email phone' },
-            ],
-        });
+        const scannedCode = String(bookingReference).trim();
+        const ticket = yield findTicketByScanCode(scannedCode);
         // Create scan log entry
         const createScanLog = (result, message, ticketDetails, eventId) => __awaiter(void 0, void 0, void 0, function* () {
+            const booking = ticket === null || ticket === void 0 ? void 0 : ticket.bookingId;
             const scanLog = new ticket_scanner_model_1.TicketScanLog({
                 scannerId: scanner._id,
                 ticketId: ticket === null || ticket === void 0 ? void 0 : ticket._id,
-                bookingReference,
+                bookingReference: (booking === null || booking === void 0 ? void 0 : booking.bookingReference) || scannedCode,
                 eventId,
                 scanResult: result,
                 scanMessage: message,
@@ -489,21 +582,37 @@ const validateTicket = (req, res) => __awaiter(void 0, void 0, void 0, function*
         });
         // Ticket not found
         if (!ticket) {
-            yield createScanLog('not_found', 'Ticket not found in the system.');
+            const bookingOnly = yield event_booking_model_1.EventBooking.findOne({
+                bookingReference: { $in: [scannedCode, scannedCode.toUpperCase()] },
+            }).select('_id bookingReference paymentStatus bookingStatus');
+            yield createScanLog('not_found', bookingOnly
+                ? `Booking ${bookingOnly.bookingReference} found but no e-ticket was generated.`
+                : 'Ticket not found in the system.');
             return res.status(404).json({
                 success: false,
                 scanResult: 'not_found',
-                message: 'Ticket not found. Please check the booking reference.',
+                message: bookingOnly
+                    ? 'Booking found, but no e-ticket exists for it yet. Ensure payment completed successfully.'
+                    : 'Ticket not found. Please check the booking reference.',
+            });
+        }
+        // Booking missing / broken populate
+        if (!ticket.bookingId) {
+            yield createScanLog('invalid', 'Ticket has no linked booking.');
+            return res.status(400).json({
+                success: false,
+                scanResult: 'invalid',
+                message: 'Ticket booking record is missing.',
             });
         }
         const booking = ticket.bookingId;
         const event = booking === null || booking === void 0 ? void 0 : booking.eventId;
         const customer = booking === null || booking === void 0 ? void 0 : booking.userId;
         // Check if this scanner is allowed to scan this event's tickets
-        const eventCreatorId = (_a = event === null || event === void 0 ? void 0 : event.createdBy) === null || _a === void 0 ? void 0 : _a.toString();
+        const eventVendorId = (_a = event === null || event === void 0 ? void 0 : event.vendorId) === null || _a === void 0 ? void 0 : _a.toString();
         const scannerVendorId = scanner.vendorId.toString();
         // Verify the event belongs to scanner's vendor
-        if (eventCreatorId !== scannerVendorId) {
+        if (eventVendorId !== scannerVendorId) {
             yield createScanLog('wrong_event', 'This ticket belongs to a different vendor.', {
                 eventName: event === null || event === void 0 ? void 0 : event.title,
             }, event === null || event === void 0 ? void 0 : event._id);

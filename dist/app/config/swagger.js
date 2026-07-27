@@ -2,14 +2,15 @@
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
-var _a;
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.setupSwagger = void 0;
 const swagger_jsdoc_1 = __importDefault(require("swagger-jsdoc"));
 const swagger_ui_express_1 = __importDefault(require("swagger-ui-express"));
+const index_1 = __importDefault(require("./index"));
 // Host only — route docs already use paths like /v1/api/...
-const swaggerServerUrl = ((_a = process.env.API_BASE_URL) === null || _a === void 0 ? void 0 : _a.replace(/\/$/, '')) ||
-    `http://localhost:${process.env.PORT || 8080}`;
+// Uses API_BASE_URL from .env / .env.local (local overrides production)
+const swaggerServerUrl = index_1.default.api_base_url;
+const isLocalServer = swaggerServerUrl.includes('localhost') || swaggerServerUrl.includes('127.0.0.1');
 const options = {
     definition: {
         openapi: '3.0.0',
@@ -28,9 +29,11 @@ const options = {
         servers: [
             {
                 url: swaggerServerUrl,
-                description: process.env.NODE_ENV === 'production'
-                    ? 'Production server'
-                    : 'Development server',
+                description: isLocalServer
+                    ? 'Local development server'
+                    : index_1.default.node_env === 'production'
+                        ? 'Production server'
+                        : 'Development server',
             },
         ],
         components: {

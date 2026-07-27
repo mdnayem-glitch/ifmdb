@@ -200,6 +200,8 @@ export interface IEvent extends Document {
   totalTicketsSold: number;
   status: 'upcoming' | 'ongoing' | 'completed' | 'cancelled';
   isActive: boolean;
+  vendorId?: mongoose.Types.ObjectId | null;
+  homeSection?: string;
   // Visibility Schedule - for time-limited events
   isScheduled: boolean;
   visibleFrom: Date | null;
