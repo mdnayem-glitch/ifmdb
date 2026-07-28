@@ -125,6 +125,51 @@ const updatePlatformSetting = (req, res, next) => __awaiter(void 0, void 0, void
 });
 exports.updatePlatformSetting = updatePlatformSetting;
 // ============ VENDOR APPLICATIONS ============
+/**
+ * Shared uniqueness checks for vendor apply (validate + create).
+ * Ticket scanner accounts live in a separate collection and do not affect this.
+ */
+const getVendorApplicationConflicts = (data) => __awaiter(void 0, void 0, void 0, function* () {
+    const errors = [];
+    const { email, phone, gstNumber } = data;
+    if (email) {
+        const existingAppByEmail = yield vendor_model_1.VendorApplication.findOne({
+            email,
+            status: { $in: ['pending', 'approved'] },
+        });
+        if (existingAppByEmail) {
+            errors.push('An application with this email already exists');
+        }
+        const existingUserByEmail = yield auth_model_1.User.findOne({ email, role: 'vendor' });
+        if (existingUserByEmail) {
+            errors.push('A vendor account with this email already exists');
+        }
+    }
+    if (phone) {
+        const existingAppByPhone = yield vendor_model_1.VendorApplication.findOne({
+            phone,
+            status: { $in: ['pending', 'approved'] },
+        });
+        if (existingAppByPhone) {
+            errors.push('An application with this phone number already exists');
+        }
+        const existingUserByPhone = yield auth_model_1.User.findOne({ phone, role: 'vendor' });
+        if (existingUserByPhone) {
+            errors.push('A vendor account with this phone number already exists');
+        }
+    }
+    // GST is unique among active applications only (rejected apps can re-apply)
+    if (gstNumber) {
+        const existingAppByGst = yield vendor_model_1.VendorApplication.findOne({
+            gstNumber,
+            status: { $in: ['pending', 'approved'] },
+        });
+        if (existingAppByGst) {
+            errors.push(`An application with this GST number already exists (${existingAppByGst.status}). Use a different GST number, or wait until the previous application is rejected.`);
+        }
+    }
+    return errors;
+});
 const validateVendorApplication = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const { vendorName, businessType, gstNumber, country, address, email, phone } = req.body;
@@ -148,45 +193,11 @@ const validateVendorApplication = (req, res, next) => __awaiter(void 0, void 0, 
             });
         }
         const { email: validatedEmail, phone: validatedPhone, gstNumber: validatedGst } = parsed.data;
-        const errors = [];
-        // Check email uniqueness
-        if (validatedEmail) {
-            const existingAppByEmail = yield vendor_model_1.VendorApplication.findOne({
-                email: validatedEmail,
-                status: { $in: ['pending', 'approved'] }
-            });
-            if (existingAppByEmail) {
-                errors.push('An application with this email already exists');
-            }
-            const existingUserByEmail = yield auth_model_1.User.findOne({ email: validatedEmail, role: 'vendor' });
-            if (existingUserByEmail) {
-                errors.push('A vendor account with this email already exists');
-            }
-        }
-        // Check phone uniqueness
-        if (validatedPhone) {
-            const existingAppByPhone = yield vendor_model_1.VendorApplication.findOne({
-                phone: validatedPhone,
-                status: { $in: ['pending', 'approved'] }
-            });
-            if (existingAppByPhone) {
-                errors.push('An application with this phone number already exists');
-            }
-            const existingUserByPhone = yield auth_model_1.User.findOne({ phone: validatedPhone, role: 'vendor' });
-            if (existingUserByPhone) {
-                errors.push('A vendor account with this phone number already exists');
-            }
-        }
-        // Check GST number uniqueness (if provided)
-        if (validatedGst) {
-            const existingAppByGst = yield vendor_model_1.VendorApplication.findOne({
-                gstNumber: validatedGst,
-                status: { $in: ['pending', 'approved'] }
-            });
-            if (existingAppByGst) {
-                errors.push('An application with this GST number already exists');
-            }
-        }
+        const errors = yield getVendorApplicationConflicts({
+            email: validatedEmail,
+            phone: validatedPhone,
+            gstNumber: validatedGst,
+        });
         if (errors.length > 0) {
             return res.status(400).json({
                 success: false,
@@ -214,10 +225,14 @@ const createVendorApplication = (req, res, next) => __awaiter(void 0, void 0, vo
         const { vendorName, businessType, gstNumber, panNumber, country, address, email, phone, selectedServices, paymentInfo } = req.body;
         // Validate base fields (must match pre-payment validation)
         const validated = vendor_validation_1.vendorCreateValidation.parse({ vendorName, businessType, gstNumber, country, address, email, phone });
-        // Check if application already exists with this email
-        const existingApp = yield vendor_model_1.VendorApplication.findOne({ email, status: { $in: ['pending', 'approved'] } });
-        if (existingApp) {
-            return next(new appError_1.appError('An application with this email already exists', 400));
+        // Same uniqueness rules as /applications/validate (email, phone, GST)
+        const conflicts = yield getVendorApplicationConflicts({
+            email: validated.email,
+            phone: validated.phone,
+            gstNumber: validated.gstNumber,
+        });
+        if (conflicts.length > 0) {
+            return next(new appError_1.appError(conflicts[0], 400));
         }
         // Parse services
         let services = [];
