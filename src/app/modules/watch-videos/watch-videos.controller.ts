@@ -289,7 +289,7 @@ const deleteChannel = catchAsync(async (req: Request, res: Response) => {
     });
   }
   
-  const channel = await Channel.findByIdAndUpdate(id, { isActive: false }, { new: true });
+  const channel = await Channel.findByIdAndDelete(id);
   
   if (!channel) {
     return sendResponse(res, {
