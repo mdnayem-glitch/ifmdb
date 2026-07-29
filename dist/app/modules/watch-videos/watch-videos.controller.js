@@ -242,7 +242,7 @@ const deleteChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
             data: null,
         });
     }
-    const channel = yield watch_videos_model_1.Channel.findByIdAndUpdate(id, { isActive: false }, { new: true });
+    const channel = yield watch_videos_model_1.Channel.findByIdAndDelete(id);
     if (!channel) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
