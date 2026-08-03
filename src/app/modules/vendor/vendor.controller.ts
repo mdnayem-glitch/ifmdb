@@ -224,7 +224,12 @@ export const validateVendorApplication = async (req: userInterface, res: Respons
 
 export const createVendorApplication = async (req: userInterface, res: Response, next: NextFunction) => {
   try {
-    const { vendorName, businessType, gstNumber, panNumber, country, address, email, phone, selectedServices, paymentInfo } = req.body;
+    const { vendorName, businessType, gstNumber, panNumber, country, address, email, phone, password, selectedServices, paymentInfo } = req.body;
+
+    // Validate password
+    if (!password || typeof password !== 'string' || password.trim().length < 8) {
+      return next(new appError('Password must be at least 8 characters', 400));
+    }
 
     // Validate base fields (must match pre-payment validation)
     const validated = vendorCreateValidation.parse({ vendorName, businessType, gstNumber, country, address, email, phone });
@@ -240,7 +245,7 @@ export const createVendorApplication = async (req: userInterface, res: Response,
     }
 
     // Parse services
-    let services = [];
+    let services: any[] = [];
     let totalAmount = 0;
     let requiresPayment = false;
 
@@ -260,10 +265,9 @@ export const createVendorApplication = async (req: userInterface, res: Response,
             requiresPayment = true;
           }
         } else if (svc.serviceType === 'events') {
-          // Check if it's a government event (fixed 10% fee) or regular event (admin-defined fee)
           if (svc.isGovernmentEvent) {
             serviceData.isGovernmentEvent = true;
-            serviceData.platformFee = 10; // Fixed 10% for government events
+            serviceData.platformFee = 10;
           } else {
             serviceData.isGovernmentEvent = false;
             const setting = await PlatformSettings.findOne({ key: 'event_platform_fee' });
@@ -285,20 +289,22 @@ export const createVendorApplication = async (req: userInterface, res: Response,
     const panImageUrl = files?.panImageUrl?.[0]?.path || '';
 
     // Parse payment info if provided
-    let parsedPaymentInfo;
+    let parsedPaymentInfo: any;
     if (paymentInfo) {
       parsedPaymentInfo = typeof paymentInfo === 'string' ? JSON.parse(paymentInfo) : paymentInfo;
     }
 
-    // Generate temp credentials and pre-create vendor user account
-    const tempPassword = generatePassword();
+    // Use vendor-chosen password to create/update vendor user account
+    const vendorPassword = password.trim();
     let vendorUser = await User.findOne({
       $or: [{ email: validated.email }, { phone: validated.phone }],
     });
     if (vendorUser) {
       vendorUser.role = 'vendor';
-      vendorUser.password = tempPassword;
+      vendorUser.password = vendorPassword;
       vendorUser.name = vendorName;
+      const serviceTypes = services.map((s: any) => s.serviceType);
+      (vendorUser as any).vendorServices = serviceTypes;
       await vendorUser.save();
     } else {
       const serviceTypes = services.map((s: any) => s.serviceType);
@@ -306,11 +312,39 @@ export const createVendorApplication = async (req: userInterface, res: Response,
         name: vendorName,
         email: validated.email,
         phone: validated.phone,
-        password: tempPassword,
+        password: vendorPassword,
         role: 'vendor',
         authProvider: 'local',
         vendorServices: serviceTypes,
       });
+    }
+
+    // Auto-approve: set status to approved immediately
+    const approvalDate = new Date();
+
+    // Initialize film_trade subscription lifecycle at registration time
+    for (const svc of services as any[]) {
+      if (svc.serviceType !== 'film_trade' || !svc.packageId) continue;
+      const pkg = await VendorPackage.findById(svc.packageId).lean();
+      if (!pkg) continue;
+      const days = computeDurationDays(pkg.duration, pkg.durationType as any);
+      svc.subscriptionStart = approvalDate;
+      svc.subscriptionEnd = addDays(approvalDate, days);
+      svc.subscriptionStatus = 'active';
+      svc.lastRenewedAt = approvalDate;
+      svc.paymentHistory = [{
+        transactionId: parsedPaymentInfo?.transactionId,
+        amount: parsedPaymentInfo?.amount || svc.packagePrice || pkg.price,
+        status: parsedPaymentInfo?.status === 'completed' ? 'completed' : 'pending',
+        paymentMethod: parsedPaymentInfo?.paymentMethod,
+        paidAt: parsedPaymentInfo?.paidAt || approvalDate,
+        type: 'initial',
+        packageId: pkg._id as any,
+        packageName: pkg.name,
+        durationDays: days,
+        periodStart: approvalDate,
+        periodEnd: addDays(approvalDate, days),
+      }];
     }
 
     const doc = await VendorApplication.create({
@@ -329,25 +363,40 @@ export const createVendorApplication = async (req: userInterface, res: Response,
       } : undefined,
       requiresPayment,
       totalAmount,
-      status: 'pending',
+      // Auto-approved on registration — no admin confirmation needed
+      status: 'approved',
+      approvedAt: approvalDate,
       vendorUserId: vendorUser._id,
     });
 
-    // Fire email & WhatsApp in background — do NOT await, respond immediately
-    sendEmail({ to: email, ...emailTemplates.vendorApplicationReceived(vendorName) })
-      .catch((err: any) => console.error('Background email failed:', err));
-    sendWhatsAppMessage({ phone, message: whatsappTemplates.vendorApplicationReceived(vendorName) })
-      .catch((err: any) => console.error('Background WhatsApp failed:', err));
+    invalidateExpiredFilmTradeCache();
+
+    // Build service name list for the approval email
+    const serviceNames = services.map((s: any) => {
+      if (s.serviceType === 'film_trade') return `Film Trade (${s.packageName})`;
+      if (s.serviceType === 'events') return `Events (${s.platformFee}% platform fee)`;
+      if (s.serviceType === 'movie_watch') return `Movie Watch (${s.platformFee}% platform fee)`;
+      return s.serviceType;
+    });
+
+    const panelUrl = 'https://panel.moviemart.org';
+
+    // Send approval email with credentials in background
+    sendEmail({ to: email, ...emailTemplates.vendorApproved(vendorName, email, vendorPassword, serviceNames, panelUrl) })
+      .catch((err: any) => console.error('Background approval email failed:', err));
+    sendWhatsAppMessage({ phone, message: whatsappTemplates.vendorApproved(vendorName, email, vendorPassword, serviceNames, panelUrl) })
+      .catch((err: any) => console.error('Background WhatsApp approval failed:', err));
 
     res.status(201).json({
       success: true,
       statusCode: 201,
-      message: 'Vendor application submitted successfully',
+      message: 'Vendor account created and approved successfully! You can now log in to your panel.',
       data: {
         ...doc.toObject(),
         tempCredentials: {
           email: validated.email,
-          password: tempPassword,
+          password: vendorPassword,
+          panelUrl,
         },
       },
     });
