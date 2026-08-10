@@ -16,7 +16,9 @@ import {
   updateProfile,
   changePassword,
   getProfile,
-  deleteAccount
+  deleteAccount,
+  createSsoTicket,
+  exchangeSsoTicket
 } from "./auth.controller";
 import { auth } from "../../middlewares/authMiddleware";
 import { upload } from "../../config/cloudinary";
@@ -890,5 +892,86 @@ router.post("/change-password/:id", changePassword);
  *         description: User not found
  */
 router.delete("/delete-account/:id", deleteAccount);
+
+/**
+ * @swagger
+ * /v1/api/auth/sso-ticket:
+ *   post:
+ *     summary: Create a one-time dashboard sign-in ticket (vendor/admin only)
+ *     description: |
+ *       Used by the mobile app so an already-signed-in vendor can open the web
+ *       panel without entering credentials again.
+ *
+ *       Returns a single-use ticket (valid for 2 minutes) and the panel URL to
+ *       open in a WebView. The ticket — not the JWT — is what travels in the URL.
+ *     tags: [Authentication]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Ticket created
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 success:
+ *                   type: boolean
+ *                   example: true
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     ticket:
+ *                       type: string
+ *                       description: One-time ticket
+ *                     redirectUrl:
+ *                       type: string
+ *                       example: "https://panel.moviemart.org/auth/sso?ticket=abc123"
+ *                     expiresIn:
+ *                       type: integer
+ *                       example: 120
+ *       401:
+ *         description: Authentication required
+ *       403:
+ *         description: Account has no dashboard access, or is blocked
+ */
+router.post("/sso-ticket", auth("vendor", "admin"), createSsoTicket);
+
+/**
+ * @swagger
+ * /v1/api/auth/sso-exchange:
+ *   post:
+ *     summary: Redeem a dashboard sign-in ticket for a session token
+ *     description: |
+ *       Called by the web panel's /auth/sso page. The ticket is the credential,
+ *       so no bearer token is required. Each ticket can be redeemed exactly once.
+ *       Role and block status are re-verified at redemption time.
+ *     tags: [Authentication]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required:
+ *               - ticket
+ *             properties:
+ *               ticket:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Signed in successfully
+ *         content:
+ *           application/json:
+ *             schema:
+ *               $ref: '#/components/schemas/AuthResponse'
+ *       400:
+ *         description: Ticket missing
+ *       401:
+ *         description: Ticket expired, already used, or invalid
+ *       403:
+ *         description: Account has no dashboard access, or is blocked
+ */
+router.post("/sso-exchange", exchangeSsoTicket);
 
 export const authRouter = router;

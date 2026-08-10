@@ -4,6 +4,8 @@ import { RequestHandler } from 'express';
 import { activateUserValidation, authValidation, emailCheckValidation, googleAuthValidation, appleAuthValidation, loginValidation, phoneCheckValidation, requestOtpValidation, resetPasswordValidation, updateUserValidation, verifyOtpValidation } from "./auth.validation";
 import { generateToken } from "../../config/generateToken";
 import admin from "firebase-admin";
+import crypto from "crypto";
+import { SsoTicket } from "./sso-ticket.model";
 // import { AdminStaff } from "../admin-staff/admin-staff.model";
 
 // Helper function to parse MongoDB duplicate key errors into user-friendly messages
@@ -1065,6 +1067,216 @@ export const appleAuth: RequestHandler = async (req, res, next): Promise<void> =
       success: false,
       statusCode: 400,
       message: userFriendlyMessage
+    });
+    return;
+  }
+};
+
+/* ────────────────────────────────────────────────────────────────────────────
+ * Mobile → web panel single sign-on
+ *
+ * A vendor/admin who is already signed in on the mobile app taps "Dashboard".
+ * The app exchanges its JWT for a one-time ticket (createSsoTicket) and opens
+ * the panel at /auth/sso?ticket=…. The panel redeems that ticket for a real
+ * session token (exchangeSsoTicket) and lands on the dashboard — no second
+ * email/password prompt.
+ *
+ * The ticket, not the JWT, travels in the URL because a ticket is single-use,
+ * expires in two minutes, and is stored only as a hash.
+ * ──────────────────────────────────────────────────────────────────────────── */
+
+// Roles that actually have a web panel to be signed into.
+const PANEL_ROLES = ["vendor", "admin"];
+
+const SSO_TICKET_TTL_SECONDS = 120;
+
+const hashSsoTicket = (ticket: string): string =>
+  crypto.createHash("sha256").update(ticket).digest("hex");
+
+const getAdminPanelUrl = (): string =>
+  (process.env.ADMIN_PANEL_URL || "https://panel.moviemart.org").replace(/\/$/, "");
+
+/**
+ * Recompute which vendor services are currently usable. Mirrors loginController
+ * so a panel session opened via SSO sees the same menu as a password login.
+ */
+const refreshVendorActiveServices = async (user: any): Promise<void> => {
+  if (user?.role !== "vendor") return;
+  try {
+    const { computeActiveServicesForVendor } = await import("../vendor/subscription.util");
+    const active = await computeActiveServicesForVendor(user._id);
+    user.vendorActiveServices = active;
+    await User.findByIdAndUpdate(user._id, { vendorActiveServices: active });
+  } catch (e) {
+    // Non-fatal: fall back to vendorServices if the subscription lookup fails.
+  }
+};
+
+/**
+ * POST /v1/api/auth/sso-ticket   (requires a vendor/admin bearer token)
+ * Issues a one-time ticket plus the panel URL the app should open.
+ */
+export const createSsoTicket: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const user = (req as any).user;
+
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        statusCode: 401,
+        message: "Authentication required",
+      });
+      return;
+    }
+
+    if (!PANEL_ROLES.includes(user.role)) {
+      res.status(403).json({
+        success: false,
+        statusCode: 403,
+        message: "Your account does not have dashboard access",
+      });
+      return;
+    }
+
+    if (user.isBlocked) {
+      res.status(403).json({
+        success: false,
+        statusCode: 403,
+        message: user.blockedReason?.trim()
+          ? `Your account has been blocked by the admin. Reason: ${user.blockedReason}`
+          : "Your account has been blocked by the admin. Please contact support.",
+      });
+      return;
+    }
+
+    // Invalidate any tickets this user has not redeemed yet, so only the most
+    // recent "Dashboard" tap is live.
+    await SsoTicket.deleteMany({ user: user._id, usedAt: null });
+
+    const ticket = crypto.randomBytes(32).toString("hex");
+    const expiresAt = new Date(Date.now() + SSO_TICKET_TTL_SECONDS * 1000);
+
+    await SsoTicket.create({
+      tokenHash: hashSsoTicket(ticket),
+      user: user._id,
+      expiresAt,
+      createdIp: req.ip,
+    });
+
+    const redirectUrl = `${getAdminPanelUrl()}/auth/sso?ticket=${ticket}`;
+
+    res.json({
+      success: true,
+      statusCode: 200,
+      message: "Dashboard access ticket created",
+      data: {
+        ticket,
+        redirectUrl,
+        expiresAt,
+        expiresIn: SSO_TICKET_TTL_SECONDS,
+        role: user.role,
+      },
+    });
+    return;
+  } catch (error: any) {
+    res.status(500).json({
+      success: false,
+      statusCode: 500,
+      message: error.message || "Could not create dashboard access ticket",
+    });
+    return;
+  }
+};
+
+/**
+ * POST /v1/api/auth/sso-exchange   (public — the ticket itself is the credential)
+ * Redeems a ticket and returns a session token in the same shape as /auth/signin.
+ */
+export const exchangeSsoTicket: RequestHandler = async (req, res): Promise<void> => {
+  try {
+    const ticket = typeof req.body?.ticket === "string" ? req.body.ticket.trim() : "";
+
+    if (!ticket) {
+      res.status(400).json({
+        success: false,
+        statusCode: 400,
+        message: "Ticket is required",
+      });
+      return;
+    }
+
+    // Claim the ticket atomically: the usedAt/expiresAt conditions live in the
+    // filter, so two concurrent requests can never both redeem it.
+    const claimed = await SsoTicket.findOneAndUpdate(
+      {
+        tokenHash: hashSsoTicket(ticket),
+        usedAt: null,
+        expiresAt: { $gt: new Date() },
+      },
+      { $set: { usedAt: new Date() } },
+      { new: true }
+    );
+
+    if (!claimed) {
+      res.status(401).json({
+        success: false,
+        statusCode: 401,
+        message: "This dashboard link has expired or was already used. Please try again from the app.",
+      });
+      return;
+    }
+
+    const user = await User.findById(claimed.user);
+
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        statusCode: 401,
+        message: "User not found",
+      });
+      return;
+    }
+
+    // Re-check authorization at redemption time — the role may have changed or
+    // the account may have been blocked since the ticket was issued.
+    if (!PANEL_ROLES.includes(user.role)) {
+      res.status(403).json({
+        success: false,
+        statusCode: 403,
+        message: "Your account does not have dashboard access",
+      });
+      return;
+    }
+
+    if ((user as any).isBlocked) {
+      res.status(403).json({
+        success: false,
+        statusCode: 403,
+        message: (user as any).blockedReason?.trim()
+          ? `Your account has been blocked by the admin. Reason: ${(user as any).blockedReason}`
+          : "Your account has been blocked by the admin. Please contact support.",
+      });
+      return;
+    }
+
+    await refreshVendorActiveServices(user);
+
+    const token = generateToken(user);
+    const { password: _, otp: __, otpExpires: ___, ...userObject } = user.toObject();
+
+    res.json({
+      success: true,
+      statusCode: 200,
+      message: "User logged in successfully",
+      token,
+      data: userObject,
+    });
+    return;
+  } catch (error: any) {
+    res.status(400).json({
+      success: false,
+      statusCode: 400,
+      message: error.message || "Could not sign in with this dashboard link",
     });
     return;
   }
