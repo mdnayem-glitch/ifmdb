@@ -132,7 +132,7 @@ router.post('/', createInquiry);
  *                   items:
  *                     $ref: '#/components/schemas/Inquiry'
  */
-router.get('/', auth('admin'), getAllInquiries);
+router.get('/', auth('admin', 'vendor'), getAllInquiries);
 
 /**
  * @swagger
@@ -166,7 +166,7 @@ router.get('/', auth('admin'), getAllInquiries);
  *                 data:
  *                   $ref: '#/components/schemas/Inquiry'
  */
-router.get('/:id', auth('admin'), getInquiryById);
+router.get('/:id', auth('admin', 'vendor'), getInquiryById);
 
 /**
  * @swagger

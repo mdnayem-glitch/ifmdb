@@ -48,4 +48,16 @@ const storage = new CloudinaryStorage({
 // Initialize multer upload
 const upload = multer({ storage });
 
-export { cloudinary, upload };
+// Storage for raw/audio/subtitle files (no image crop transformations)
+const mediaFileStorage = new CloudinaryStorage({
+  cloudinary: cloudinary,
+  params: {
+    folder: () => 'watch-video-tracks',
+    resource_type: 'auto',
+    allowed_formats: ['vtt', 'srt', 'txt', 'mp3', 'aac', 'm4a', 'wav', 'ogg', 'flac', 'mp4', 'webm'],
+  } as any,
+});
+
+const mediaFileUpload = multer({ storage: mediaFileStorage });
+
+export { cloudinary, upload, mediaFileUpload };
