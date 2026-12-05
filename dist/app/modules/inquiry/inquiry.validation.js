@@ -8,6 +8,9 @@ exports.inquiryCreateValidation = zod_1.z.object({
     phone: zod_1.z.string().min(5, 'Phone is required'),
     purpose: zod_1.z.string().min(1, 'Purpose is required'),
     message: zod_1.z.string().min(1, 'Message is required'),
+    movieId: zod_1.z.string().optional(),
+    movieTitle: zod_1.z.string().optional(),
+    vendorId: zod_1.z.string().optional(),
 });
 exports.inquiryUpdateValidation = zod_1.z.object({
     name: zod_1.z.string().min(1, 'Name is required').optional(),
@@ -15,4 +18,7 @@ exports.inquiryUpdateValidation = zod_1.z.object({
     phone: zod_1.z.string().min(5, 'Phone is required').optional(),
     purpose: zod_1.z.string().min(1, 'Purpose is required').optional(),
     message: zod_1.z.string().min(1, 'Message is required').optional(),
+    movieId: zod_1.z.string().optional(),
+    movieTitle: zod_1.z.string().optional(),
+    vendorId: zod_1.z.string().optional(),
 });

@@ -41,15 +41,34 @@ const InquirySchema = new mongoose_1.Schema({
     phone: { type: String, required: true, trim: true },
     purpose: { type: String, required: true, trim: true },
     message: { type: String, required: true, trim: true },
+    movieId: {
+        type: mongoose_1.default.Schema.Types.ObjectId,
+        ref: 'Movie',
+        default: null,
+        index: true,
+    },
+    movieTitle: { type: String, trim: true, default: '' },
+    vendorId: {
+        type: mongoose_1.default.Schema.Types.ObjectId,
+        ref: 'User',
+        default: null,
+        index: true,
+    },
     isDeleted: { type: Boolean, default: false },
 }, {
     timestamps: true,
     toJSON: {
         transform: function (doc, ret) {
-            if (ret.createdAt)
-                ret.createdAt = new Date(ret.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-            if (ret.updatedAt)
-                ret.updatedAt = new Date(ret.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+            if (ret.createdAt) {
+                ret.createdAt = new Date(ret.createdAt).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                });
+            }
+            if (ret.updatedAt) {
+                ret.updatedAt = new Date(ret.updatedAt).toLocaleString('en-IN', {
+                    timeZone: 'Asia/Kolkata',
+                });
+            }
         },
     },
 });

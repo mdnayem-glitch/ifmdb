@@ -98,7 +98,7 @@ router.post('/', inquiry_controller_1.createInquiry);
  * /v1/api/inquiries:
  *   get:
  *     summary: Get all inquiries
- *     description: Admin only
+ *     description: Admin sees all inquiries; vendors see inquiries for their Film Trade movies
  *     tags: [Inquiries]
  *     security:
  *       - bearerAuth: []
@@ -108,6 +108,10 @@ router.post('/', inquiry_controller_1.createInquiry);
  *         schema:
  *           type: string
  *         example: 'Corporate partnership'
+ *       - in: query
+ *         name: movieId
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
  *         description: Inquiries
@@ -127,13 +131,13 @@ router.post('/', inquiry_controller_1.createInquiry);
  *                   items:
  *                     $ref: '#/components/schemas/Inquiry'
  */
-router.get('/', (0, authMiddleware_1.auth)('admin'), inquiry_controller_1.getAllInquiries);
+router.get('/', (0, authMiddleware_1.auth)('admin', 'vendor'), inquiry_controller_1.getAllInquiries);
 /**
  * @swagger
  * /v1/api/inquiries/{id}:
  *   get:
  *     summary: Get inquiry by ID
- *     description: Admin only
+ *     description: Admin sees any; vendor sees inquiries for their Film Trade movies
  *     tags: [Inquiries]
  *     security:
  *       - bearerAuth: []
@@ -160,7 +164,7 @@ router.get('/', (0, authMiddleware_1.auth)('admin'), inquiry_controller_1.getAll
  *                 data:
  *                   $ref: '#/components/schemas/Inquiry'
  */
-router.get('/:id', (0, authMiddleware_1.auth)('admin'), inquiry_controller_1.getInquiryById);
+router.get('/:id', (0, authMiddleware_1.auth)('admin', 'vendor'), inquiry_controller_1.getInquiryById);
 /**
  * @swagger
  * /v1/api/inquiries/{id}:

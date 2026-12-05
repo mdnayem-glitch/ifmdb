@@ -9,7 +9,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
     });
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteUploadedFile = exports.uploadKYCDocument = exports.uploadMultipleImages = exports.uploadSingleImage = void 0;
+exports.deleteUploadedFile = exports.uploadKYCDocument = exports.uploadMultipleImages = exports.uploadMediaFile = exports.uploadSingleImage = void 0;
 const cloudinary_1 = require("../../config/cloudinary");
 const appError_1 = require("../../errors/appError");
 const cloudinary_2 = require("cloudinary");
@@ -46,6 +46,31 @@ const uploadSingleImage = (req, res, next) => __awaiter(void 0, void 0, void 0, 
     }
 });
 exports.uploadSingleImage = uploadSingleImage;
+// Upload a single media/track file (subtitle/audio)
+const uploadMediaFile = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+    try {
+        if (!req.file) {
+            next(new appError_1.appError("No file provided", 400));
+            return;
+        }
+        res.status(200).json({
+            success: true,
+            statusCode: 200,
+            message: "File uploaded successfully",
+            data: {
+                url: req.file.path,
+                filename: req.file.filename,
+                originalname: req.file.originalname,
+                mimetype: req.file.mimetype,
+                size: req.file.size
+            }
+        });
+    }
+    catch (error) {
+        next(error);
+    }
+});
+exports.uploadMediaFile = uploadMediaFile;
 // Upload multiple images
 const uploadMultipleImages = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     var _a;

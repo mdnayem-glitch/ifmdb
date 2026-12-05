@@ -103,7 +103,7 @@ router.post('/', createInquiry);
  * /v1/api/inquiries:
  *   get:
  *     summary: Get all inquiries
- *     description: Admin only
+ *     description: Admin sees all inquiries; vendors see inquiries for their Film Trade movies
  *     tags: [Inquiries]
  *     security:
  *       - bearerAuth: []
@@ -113,6 +113,10 @@ router.post('/', createInquiry);
  *         schema:
  *           type: string
  *         example: 'Corporate partnership'
+ *       - in: query
+ *         name: movieId
+ *         schema:
+ *           type: string
  *     responses:
  *       200:
  *         description: Inquiries
@@ -139,7 +143,7 @@ router.get('/', auth('admin', 'vendor'), getAllInquiries);
  * /v1/api/inquiries/{id}:
  *   get:
  *     summary: Get inquiry by ID
- *     description: Admin only
+ *     description: Admin sees any; vendor sees inquiries for their Film Trade movies
  *     tags: [Inquiries]
  *     security:
  *       - bearerAuth: []

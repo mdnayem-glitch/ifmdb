@@ -1,15 +1,55 @@
 import { NextFunction, Request, Response } from 'express';
+import mongoose from 'mongoose';
 import { Inquiry } from './inquiry.model';
 import { inquiryCreateValidation, inquiryUpdateValidation } from './inquiry.validation';
 import { appError } from '../../errors/appError';
+import { userInterface } from '../../middlewares/userInterface';
+import Movie from '../movies/movies.model';
 
 export const createInquiry = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { name, email, phone, purpose, message } = req.body;
+    const { name, email, phone, purpose, message, movieId, movieTitle, vendorId } = req.body;
 
-    const validated = inquiryCreateValidation.parse({ name, email, phone, purpose, message });
+    const validated = inquiryCreateValidation.parse({
+      name,
+      email,
+      phone,
+      purpose,
+      message,
+      movieId: typeof movieId === 'string' && movieId.trim() ? movieId.trim() : undefined,
+      movieTitle: typeof movieTitle === 'string' && movieTitle.trim() ? movieTitle.trim() : undefined,
+      vendorId: typeof vendorId === 'string' && vendorId.trim() ? vendorId.trim() : undefined,
+    });
 
-    const item = new Inquiry(validated);
+    let resolvedMovieId: mongoose.Types.ObjectId | null = null;
+    let resolvedMovieTitle = validated.movieTitle || '';
+    let resolvedVendorId: mongoose.Types.ObjectId | null = null;
+
+    if (validated.movieId && mongoose.Types.ObjectId.isValid(validated.movieId)) {
+      resolvedMovieId = new mongoose.Types.ObjectId(validated.movieId);
+      const movie = await Movie.findById(resolvedMovieId).select('title vendorId');
+      if (movie) {
+        resolvedMovieTitle = movie.title || resolvedMovieTitle;
+        if ((movie as any).vendorId) {
+          resolvedVendorId = new mongoose.Types.ObjectId(String((movie as any).vendorId));
+        }
+      }
+    }
+
+    if (!resolvedVendorId && validated.vendorId && mongoose.Types.ObjectId.isValid(validated.vendorId)) {
+      resolvedVendorId = new mongoose.Types.ObjectId(validated.vendorId);
+    }
+
+    const item = new Inquiry({
+      name: validated.name,
+      email: validated.email,
+      phone: validated.phone,
+      purpose: validated.purpose,
+      message: validated.message,
+      movieId: resolvedMovieId,
+      movieTitle: resolvedMovieTitle,
+      vendorId: resolvedVendorId,
+    });
     await item.save();
 
     res.status(201).json({
@@ -25,11 +65,28 @@ export const createInquiry = async (req: Request, res: Response, next: NextFunct
 
 export const getAllInquiries = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { purpose } = req.query as { purpose?: string };
+    const user = (req as userInterface).user;
+    const { purpose, movieId } = req.query as { purpose?: string; movieId?: string };
     const filter: any = { isDeleted: false };
-    if (purpose) filter.purpose = purpose;
 
-    const items = await Inquiry.find(filter).sort({ createdAt: -1 });
+    if (purpose) filter.purpose = purpose;
+    if (movieId && mongoose.Types.ObjectId.isValid(movieId)) {
+      filter.movieId = new mongoose.Types.ObjectId(movieId);
+    }
+
+    // Vendors only see enquiries for their own Film Trade movies or directly addressed to them
+    if (user && user.role === 'vendor') {
+      const vendorMovieIds = await Movie.find({ vendorId: user._id }).distinct('_id');
+      const scopeConditions: any[] = [{ vendorId: user._id }];
+      if (vendorMovieIds.length > 0) {
+        scopeConditions.push({ movieId: { $in: vendorMovieIds } });
+      }
+      filter.$or = scopeConditions;
+    }
+
+    const items = await Inquiry.find(filter)
+      .populate('movieId', 'title posterUrl')
+      .sort({ createdAt: -1 });
 
     res.json({
       success: true,
@@ -44,8 +101,22 @@ export const getAllInquiries = async (req: Request, res: Response, next: NextFun
 
 export const getInquiryById = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const item = await Inquiry.findOne({ _id: req.params.id, isDeleted: false });
+    const user = (req as userInterface).user;
+    const item = await Inquiry.findOne({ _id: req.params.id, isDeleted: false })
+      .populate('movieId', 'title posterUrl vendorId');
     if (!item) return next(new appError('Inquiry not found', 404));
+
+    if (user && user.role === 'vendor') {
+      const directVendorId = item.vendorId ? String(item.vendorId) : '';
+      const populatedMovieVendorId =
+        item.movieId && typeof item.movieId === 'object' && (item.movieId as any).vendorId
+          ? String((item.movieId as any).vendorId)
+          : '';
+      const userId = String(user._id);
+      if (directVendorId !== userId && populatedMovieVendorId !== userId) {
+        return next(new appError('You do not have permission to perform this action', 403));
+      }
+    }
 
     res.json({
       success: true,
@@ -64,13 +135,15 @@ export const updateInquiryById = async (req: Request, res: Response, next: NextF
     const existing = await Inquiry.findOne({ _id: id, isDeleted: false });
     if (!existing) return next(new appError('Inquiry not found', 404));
 
-    const { name, email, phone, purpose, message } = req.body;
+    const { name, email, phone, purpose, message, movieId, movieTitle } = req.body;
     const updateData: any = {};
     if (name !== undefined) updateData.name = name;
     if (email !== undefined) updateData.email = email;
     if (phone !== undefined) updateData.phone = phone;
     if (purpose !== undefined) updateData.purpose = purpose;
     if (message !== undefined) updateData.message = message;
+    if (movieId !== undefined) updateData.movieId = movieId;
+    if (movieTitle !== undefined) updateData.movieTitle = movieTitle;
 
     const validated = inquiryUpdateValidation.parse(updateData);
 
