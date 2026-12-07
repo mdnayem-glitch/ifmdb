@@ -777,7 +777,7 @@ router.get('/language/:eventLanguage', EventController.getEventsByLanguage);
  */
 router.get(
   '/bookings',
-  // auth(),
+  optionalAuth(),
   validateRequest(EventBookingValidation.getEventBookingsValidation),
   EventBookingController.getAllEventBookings
 );
@@ -939,12 +939,7 @@ router.post(
  *       200:
  *         description: Event bookings retrieved successfully
  */
-router.get(
-  '/bookings',
-  auth('admin', 'vendor'),
-  validateRequest(EventBookingValidation.getEventBookingsValidation),
-  EventBookingController.getAllEventBookings
-);
+// NOTE: GET /bookings is registered above with optionalAuth() so customer userId queries and vendor/admin dashboard scoping both work safely.
 
 /**
  * @swagger
@@ -965,7 +960,7 @@ router.get(
  *       404:
  *         description: Event booking not found
  */
-router.get('/bookings/:id', EventBookingController.getEventBookingById);
+router.get('/bookings/:id', optionalAuth(), EventBookingController.getEventBookingById);
 
 /**
  * @swagger
@@ -1021,7 +1016,7 @@ router.post(
  *       404:
  *         description: Event booking not found
  */
-router.put('/bookings/:id/cancel', EventBookingController.cancelEventBooking);
+router.put('/bookings/:id/cancel', optionalAuth(), EventBookingController.cancelEventBooking);
 
 /**
  * @swagger
@@ -1074,7 +1069,7 @@ router.get('/bookings/:id/ticket', EventBookingController.getEventETicket);
  *       404:
  *         description: Event booking not found
  */
-router.delete('/bookings/:id', EventBookingController.deleteEventBooking);
+router.delete('/bookings/:id', auth('admin', 'vendor'), EventBookingController.deleteEventBooking);
 
 /**
  * @swagger

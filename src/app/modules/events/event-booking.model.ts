@@ -7,6 +7,27 @@ const EventBookingSchema = new Schema({
     ref: 'Event',
     required: true,
   },
+  vendorId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+  },
+  // Snapshot of event title & core metadata saved at booking time so deleted events
+  // still display properly in vendor/admin booking lists and user ticket history.
+  eventTitle: {
+    type: String,
+    default: '',
+  },
+  eventSnapshot: {
+    title: { type: String, default: '' },
+    posterImage: { type: String, default: '' },
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null },
+    startTime: { type: String, default: '' },
+    venueName: { type: String, default: '' },
+    city: { type: String, default: '' },
+    address: { type: String, default: '' },
+  },
   userId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',
@@ -239,6 +260,7 @@ const EventPaymentTransactionSchema = new Schema({
 // Indexes
 EventBookingSchema.index({ userId: 1 });
 EventBookingSchema.index({ eventId: 1 });
+EventBookingSchema.index({ vendorId: 1 });
 // EventBookingSchema.index({ bookingReference: 1 }, { unique: true });
 EventBookingSchema.index({ paymentStatus: 1 });
 EventBookingSchema.index({ bookingStatus: 1 });
@@ -253,6 +275,18 @@ EventPaymentTransactionSchema.index({ gatewayTransactionId: 1 });
 // Interfaces
 export interface IEventBooking extends Document {
   eventId: mongoose.Types.ObjectId;
+  vendorId?: mongoose.Types.ObjectId | null;
+  eventTitle?: string;
+  eventSnapshot?: {
+    title?: string;
+    posterImage?: string;
+    startDate?: Date | null;
+    endDate?: Date | null;
+    startTime?: string;
+    venueName?: string;
+    city?: string;
+    address?: string;
+  };
   userId: mongoose.Types.ObjectId;
   bookingReference: string;
   quantity: number;

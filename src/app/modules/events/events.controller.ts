@@ -5,6 +5,8 @@ import { catchAsync } from '../../utils/catchAsync';
 import { sendResponse } from '../../utils/sendResponse';
 import { userInterface } from '../../middlewares/userInterface';
 import { getBlockedVendorUserIds } from '../vendor/vendor-block.util';
+import { EventBooking } from './event-booking.model';
+import { buildEventBookingSnapshot } from './event-booking.controller';
 
 // Create a new event
 const createEvent = catchAsync(async (req: Request, res: Response) => {
@@ -231,9 +233,26 @@ const updateEvent = catchAsync(async (req: Request, res: Response) => {
 // Delete event (hard delete)
 const deleteEvent = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  
+
+  // Snapshot event title/vendor/metadata onto existing bookings before deleting the Event document
+  const existingEvent = await Event.findById(id).lean();
+  if (!existingEvent) {
+    return sendResponse(res, {
+      statusCode: httpStatus.NOT_FOUND,
+      success: false,
+      message: 'Event not found',
+      data: null
+    });
+  }
+
+  const snapshot = buildEventBookingSnapshot(existingEvent);
+  await EventBooking.updateMany(
+    { eventId: existingEvent._id },
+    { $set: snapshot }
+  );
+
   const deletedEvent = await Event.findByIdAndDelete(id);
-  
+
   if (!deletedEvent) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,

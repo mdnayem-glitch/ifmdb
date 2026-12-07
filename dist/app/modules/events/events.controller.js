@@ -18,6 +18,8 @@ const events_model_1 = __importDefault(require("./events.model"));
 const catchAsync_1 = require("../../utils/catchAsync");
 const sendResponse_1 = require("../../utils/sendResponse");
 const vendor_block_util_1 = require("../vendor/vendor-block.util");
+const event_booking_model_1 = require("./event-booking.model");
+const event_booking_controller_1 = require("./event-booking.controller");
 // Create a new event
 const createEvent = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
@@ -203,6 +205,18 @@ const updateEvent = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0,
 // Delete event (hard delete)
 const deleteEvent = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
+    // Snapshot event title/vendor/metadata onto existing bookings before deleting the Event document
+    const existingEvent = yield events_model_1.default.findById(id).lean();
+    if (!existingEvent) {
+        return (0, sendResponse_1.sendResponse)(res, {
+            statusCode: http_status_1.default.NOT_FOUND,
+            success: false,
+            message: 'Event not found',
+            data: null
+        });
+    }
+    const snapshot = (0, event_booking_controller_1.buildEventBookingSnapshot)(existingEvent);
+    yield event_booking_model_1.EventBooking.updateMany({ eventId: existingEvent._id }, { $set: snapshot });
     const deletedEvent = yield events_model_1.default.findByIdAndDelete(id);
     if (!deletedEvent) {
         return (0, sendResponse_1.sendResponse)(res, {
