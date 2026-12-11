@@ -1,22 +1,18 @@
 import { NextFunction, Request, Response } from "express";
-import { appError } from "../../errors/appError";
 import { AboutUs } from "./about-us.model";
 import { AboutUsValidation } from "./about-us.validation";
 
+// There is only one About Us document; create it with defaults if missing.
+const findOrCreate = async () =>
+  (await AboutUs.findOne()) ?? (await AboutUs.create({}));
+
 export const getAboutUs = async (
-  req: Request,
+  _req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
-  
   try {
-    let aboutUs = await AboutUs.findOne();
-    
-    if (!aboutUs) {
-      aboutUs = await AboutUs.create({
-        content: '<p>About Us content goes here.</p>'
-      });
-    }
+    const aboutUs = await findOrCreate();
 
     res.json({
       success: true,
@@ -24,7 +20,6 @@ export const getAboutUs = async (
       message: "About Us retrieved successfully",
       data: aboutUs,
     });
-    return;
   } catch (error) {
     next(error);
   }
@@ -33,22 +28,14 @@ export const getAboutUs = async (
 export const updateAboutUs = async (
   req: Request,
   res: Response,
-  next: NextFunction
+  next: NextFunction,
 ) => {
   try {
-    const { content } = req.body;
-    
-    const validatedData = AboutUsValidation.parse({ content });
-    
-    let aboutUs = await AboutUs.findOne();
-    
-    if (!aboutUs) {
-      aboutUs = new AboutUs(validatedData);
-      await aboutUs.save();
-    } else {
-      aboutUs.content = content;
-      await aboutUs.save();
-    }
+    const data = AboutUsValidation.parse(req.body);
+    const aboutUs = await findOrCreate();
+
+    aboutUs.set(data);
+    await aboutUs.save();
 
     res.json({
       success: true,
@@ -56,7 +43,6 @@ export const updateAboutUs = async (
       message: "About Us updated successfully",
       data: aboutUs,
     });
-    return;
   } catch (error) {
     next(error);
   }

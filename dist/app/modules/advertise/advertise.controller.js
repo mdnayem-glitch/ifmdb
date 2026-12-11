@@ -15,19 +15,23 @@ const advertise_validation_1 = require("./advertise.validation");
 const appError_1 = require("../../errors/appError");
 const createAdvertise = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        // require image uploaded via multer
-        if (!req.file) {
-            return next(new appError_1.appError('Image is required', 400));
-        }
-        const image = req.file.path; // cloudinary middleware should set this
-        const status = req.body.status || 'active';
-        const link = req.body.link;
-        const validated = advertise_validation_1.advertiseCreateValidation.parse({ image, status, link });
+        if (!req.file)
+            return next(new appError_1.appError("Image is required", 400));
+        const { title, subtitle, badge, btntext, status, link } = req.body;
+        const validated = advertise_validation_1.advertiseCreateValidation.parse({
+            title,
+            subtitle,
+            badge,
+            btntext,
+            image: req.file.path, // set by the cloudinary middleware
+            status: status || undefined,
+            link: link || undefined,
+        });
         const ad = yield advertise_model_1.Advertise.create(validated);
         res.status(201).json({
             success: true,
             statusCode: 201,
-            message: 'Advertisement created successfully',
+            message: "Advertisement created successfully",
             data: ad,
         });
     }
@@ -38,11 +42,13 @@ const createAdvertise = (req, res, next) => __awaiter(void 0, void 0, void 0, fu
 exports.createAdvertise = createAdvertise;
 const getAllAdvertisements = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const ads = yield advertise_model_1.Advertise.find({ isDeleted: false }).sort({ createdAt: -1 });
+        const ads = yield advertise_model_1.Advertise.find({ isDeleted: false }).sort({
+            createdAt: -1,
+        });
         res.json({
             success: true,
             statusCode: 200,
-            message: 'Advertisements retrieved successfully',
+            message: "Advertisements retrieved successfully",
             data: ads,
         });
     }
@@ -53,13 +59,16 @@ const getAllAdvertisements = (req, res, next) => __awaiter(void 0, void 0, void 
 exports.getAllAdvertisements = getAllAdvertisements;
 const getAdvertiseById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const ad = yield advertise_model_1.Advertise.findOne({ _id: req.params.id, isDeleted: false });
+        const ad = yield advertise_model_1.Advertise.findOne({
+            _id: req.params.id,
+            isDeleted: false,
+        });
         if (!ad)
-            return next(new appError_1.appError('Advertisement not found', 404));
+            return next(new appError_1.appError("Advertisement not found", 404));
         res.json({
             success: true,
             statusCode: 200,
-            message: 'Advertisement retrieved successfully',
+            message: "Advertisement retrieved successfully",
             data: ad,
         });
     }
@@ -69,31 +78,45 @@ const getAdvertiseById = (req, res, next) => __awaiter(void 0, void 0, void 0, f
 });
 exports.getAdvertiseById = getAdvertiseById;
 const updateAdvertiseById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
     try {
-        const ad = yield advertise_model_1.Advertise.findOne({ _id: req.params.id, isDeleted: false });
+        const ad = yield advertise_model_1.Advertise.findOne({
+            _id: req.params.id,
+            isDeleted: false,
+        });
         if (!ad)
-            return next(new appError_1.appError('Advertisement not found', 404));
-        const updateData = {};
-        if (req.file)
-            updateData.image = req.file.path;
-        if (req.body.status)
-            updateData.status = req.body.status;
-        if (req.body.link)
-            updateData.link = req.body.link;
-        if (Object.keys(updateData).length === 0) {
+            return next(new appError_1.appError("Advertisement not found", 404));
+        const { title, subtitle, badge, btntext, status, link } = req.body;
+        const clearLink = link === ""; // empty string removes the link
+        const validated = advertise_validation_1.advertiseUpdateValidation.parse({
+            title,
+            subtitle,
+            badge,
+            btntext,
+            status: status || undefined,
+            image: (_a = req.file) === null || _a === void 0 ? void 0 : _a.path,
+            link: clearLink ? undefined : link,
+        });
+        // drop undefined fields so they don't overwrite existing values
+        const update = Object.fromEntries(Object.entries(validated).filter(([, v]) => v !== undefined));
+        if (clearLink)
+            update.$unset = { link: 1 };
+        if (Object.keys(update).length === 0) {
             return res.json({
                 success: true,
                 statusCode: 200,
-                message: 'No changes to update',
+                message: "No changes to update",
                 data: ad,
             });
         }
-        const validated = advertise_validation_1.advertiseUpdateValidation.parse(updateData);
-        const updated = yield advertise_model_1.Advertise.findByIdAndUpdate(req.params.id, validated, { new: true });
+        const updated = yield advertise_model_1.Advertise.findByIdAndUpdate(req.params.id, update, {
+            new: true,
+            runValidators: true,
+        });
         res.json({
             success: true,
             statusCode: 200,
-            message: 'Advertisement updated successfully',
+            message: "Advertisement updated successfully",
             data: updated,
         });
     }
@@ -106,11 +129,11 @@ const deleteAdvertiseById = (req, res, next) => __awaiter(void 0, void 0, void 0
     try {
         const ad = yield advertise_model_1.Advertise.findOneAndUpdate({ _id: req.params.id, isDeleted: false }, { isDeleted: true }, { new: true });
         if (!ad)
-            return next(new appError_1.appError('Advertisement not found', 404));
+            return next(new appError_1.appError("Advertisement not found", 404));
         res.json({
             success: true,
             statusCode: 200,
-            message: 'Advertisement deleted successfully',
+            message: "Advertisement deleted successfully",
             data: ad,
         });
     }

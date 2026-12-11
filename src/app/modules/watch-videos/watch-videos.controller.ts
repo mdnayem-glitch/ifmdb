@@ -1,11 +1,11 @@
-import { Request, Response } from 'express';
-import httpStatus from 'http-status';
-import mongoose from 'mongoose';
-import crypto from 'crypto';
-import jwt from 'jsonwebtoken';
-import { catchAsync } from '../../utils/catchAsync';
-import { sendResponse } from '../../utils/sendResponse';
-import { userInterface } from '../../middlewares/userInterface';
+import { Request, Response } from "express";
+import httpStatus from "http-status";
+import mongoose from "mongoose";
+import crypto from "crypto";
+import jwt from "jsonwebtoken";
+import { catchAsync } from "../../utils/catchAsync";
+import { sendResponse } from "../../utils/sendResponse";
+import { userInterface } from "../../middlewares/userInterface";
 import {
   WatchVideo,
   Channel,
@@ -14,12 +14,134 @@ import {
   VideoReview,
   VideoWatchHistory,
   VideoPurchase,
-  VideoLike
-} from './watch-videos.model';
-import notificationService from '../notifications/notifications.service';
-import { getBlockedVendorUserIds } from '../vendor/vendor-block.util';
-import videoExpiryScheduler from '../../schedulers/videoExpiryScheduler';
-import { triggerCloudflareDownload } from '../cloudflare-stream/cloudflare-stream.controller';
+  VideoLike,
+} from "./watch-videos.model";
+import notificationService from "../notifications/notifications.service";
+import { getBlockedVendorUserIds } from "../vendor/vendor-block.util";
+import videoExpiryScheduler from "../../schedulers/videoExpiryScheduler";
+import { triggerCloudflareDownload } from "../cloudflare-stream/cloudflare-stream.controller";
+
+// ==================== HOME FIELD HELPERS ====================
+
+// Populate config for home page / listing references.
+// "model" must match mongoose.model("<name>") (same as the movies controller).
+const HOME_POPULATE = [
+  { path: "homeSection", model: "SectionDivider" },
+  { path: "homeSectionTitle", model: "SectionTitle" },
+  { path: "PopularGenres", model: "PopularGeners", select: "title img" },
+  { path: "PopularLanguages", model: "PopularLanguage", select: "title img" },
+];
+
+// Clean incoming home fields: '' -> null for single refs, drop empty ids in arrays
+const normalizeHomeFields = (data: any) => {
+  for (const key of ["homeSection", "homeSectionTitle"]) {
+    if (key in data) {
+      let v = data[key];
+      if (v && typeof v === "object" && v._id) v = v._id;
+      data[key] = v && mongoose.isValidObjectId(String(v)) ? String(v) : null;
+    }
+  }
+  for (const key of ["PopularGenres", "PopularLanguages"]) {
+    if (key in data) {
+      const list = Array.isArray(data[key]) ? data[key] : [];
+      const ids = list
+        .map((v: any) => String(v?._id ?? v ?? "").trim())
+        .filter((v: string) => mongoose.isValidObjectId(v));
+      data[key] = Array.from(new Set(ids));
+    }
+  }
+  if ("sectionType" in data && !data.sectionType) {
+    delete data.sectionType;
+  }
+  if ("order" in data) {
+    if (data.order === null || data.order === undefined || data.order === "") {
+      delete data.order;
+    } else {
+      data.order = Number(data.order);
+    }
+  }
+  if ("homeBanner" in data && data.homeBanner !== undefined) {
+    data.homeBanner = data.homeBanner === true || data.homeBanner === "true";
+  }
+  return data;
+};
+
+// ==================== FORM DROPDOWN OPTIONS ====================
+
+// Model names must match mongoose.model("<name>")
+const REF_MODEL_NAMES = {
+  homeSections: "SectionDivider",
+  homeSectionTitles: "SectionTitle",
+  popularGenres: "PopularGeners",
+  popularLanguages: "PopularLanguage",
+};
+
+// First non-empty string field found on the document is used as the label
+const LABEL_KEYS = [
+  "title",
+  "name",
+  "sectionName",
+  "sectionTitle",
+  "genre",
+  "language",
+  "label",
+];
+
+const loadRefOptions = async (modelName: string) => {
+  if (!mongoose.modelNames().includes(modelName)) return [];
+  const Model: any = mongoose.model(modelName);
+
+  const filter: any = {};
+  if (Model.schema.path("isDeleted")) filter.isDeleted = false;
+  const statusPath: any = Model.schema.path("status");
+  if (statusPath?.enumValues?.includes("active")) filter.status = "active";
+
+  const docs = await Model.find(filter).sort({ createdAt: -1 }).lean();
+  const options = docs.map((d: any) => {
+    const key = LABEL_KEYS.find(
+      (k) => typeof d[k] === "string" && d[k].trim() !== "",
+    );
+    return { value: String(d._id), label: key ? d[key] : String(d._id) };
+  });
+
+  // Show each title once
+  const seen = new Set<string>();
+  return options.filter((o: { label: string }) => {
+    const name = o.label.trim().toLowerCase();
+    if (seen.has(name)) return false;
+    seen.add(name);
+    return true;
+  });
+};
+
+// One call -> every home/listing dropdown needed on the Add / Edit video form
+const getWatchVideoFormOptions = catchAsync(
+  async (_req: Request, res: Response) => {
+    const [homeSection, homeSectionTitle, PopularGenres, PopularLanguages] =
+      await Promise.all([
+        loadRefOptions(REF_MODEL_NAMES.homeSections),
+        loadRefOptions(REF_MODEL_NAMES.homeSectionTitles),
+        loadRefOptions(REF_MODEL_NAMES.popularGenres),
+        loadRefOptions(REF_MODEL_NAMES.popularLanguages),
+      ]);
+
+    return sendResponse(res, {
+      statusCode: httpStatus.OK,
+      success: true,
+      message: "Watch video form options retrieved successfully",
+      data: {
+        homeSection,
+        homeSectionTitle,
+        PopularGenres,
+        PopularLanguages,
+        sectionType: [
+          { value: "vertical", label: "vertical" },
+          { value: "horizontal", label: "horizontal" },
+        ],
+      },
+    });
+  },
+);
 
 // ==================== DEEP LINK REDIRECT ====================
 
@@ -27,32 +149,34 @@ import { triggerCloudflareDownload } from '../cloudflare-stream/cloudflare-strea
  * Handle deep link redirects for mobile app
  * Redirects users to appropriate platform (Play Store/App Store) or web fallback
  */
-const handleDeepLinkRedirect = catchAsync(async (req: Request, res: Response) => {
-  const { id: videoId } = req.query;
-  const userAgent = req.headers['user-agent'] || '';
+const handleDeepLinkRedirect = catchAsync(
+  async (req: Request, res: Response) => {
+    const { id: videoId } = req.query;
+    const userAgent = req.headers["user-agent"] || "";
 
-  if (!videoId) {
-    return res.redirect('/');
-  }
+    if (!videoId) {
+      return res.redirect("/");
+    }
 
-  // Detect platform
-  const isAndroid = /android/i.test(userAgent);
-  const isIOS = /iphone|ipad|ipod/i.test(userAgent);
+    // Detect platform
+    const isAndroid = /android/i.test(userAgent);
+    const isIOS = /iphone|ipad|ipod/i.test(userAgent);
 
-  // Check if video exists
-  const video = await WatchVideo.findById(videoId);
-  if (!video) {
-    return res.redirect('/');
-  }
+    // Check if video exists
+    const video = await WatchVideo.findById(videoId);
+    if (!video) {
+      return res.redirect("/");
+    }
 
-  // For mobile platforms, redirect to smart redirect page
-  if (isAndroid || isIOS) {
-    return res.redirect(`/watch-movie-deatils/redirect?id=${videoId}`);
-  }
+    // For mobile platforms, redirect to smart redirect page
+    if (isAndroid || isIOS) {
+      return res.redirect(`/watch-movie-deatils/redirect?id=${videoId}`);
+    }
 
-  // For desktop/web, show video directly
-  return res.redirect(`/watch-movie-deatils?id=${videoId}`);
-});
+    // For desktop/web, show video directly
+    return res.redirect(`/watch-movie-deatils?id=${videoId}`);
+  },
+);
 
 // ==================== CHANNEL CONTROLLERS ====================
 
@@ -60,13 +184,13 @@ const handleDeepLinkRedirect = catchAsync(async (req: Request, res: Response) =>
 const createChannel = catchAsync(async (req: Request, res: Response) => {
   const user = (req as userInterface).user;
   const channelData = req.body;
-  
+
   const existingChannel = await Channel.findOne({ name: channelData.name });
   if (existingChannel) {
     return sendResponse(res, {
       statusCode: httpStatus.BAD_REQUEST,
       success: false,
-      message: 'Channel name already exists',
+      message: "Channel name already exists",
       data: null,
     });
   }
@@ -75,7 +199,7 @@ const createChannel = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -83,19 +207,19 @@ const createChannel = catchAsync(async (req: Request, res: Response) => {
   const payload: any = { ...channelData };
   // Prevent spoofing ownership from client
   payload.ownerId = user._id;
-  payload.ownerType = user.role === 'admin' ? 'admin' : 'vendor';
+  payload.ownerType = user.role === "admin" ? "admin" : "vendor";
 
   // Vendors cannot self-verify channels
-  if (user.role === 'vendor') {
+  if (user.role === "vendor") {
     payload.isVerified = false;
   }
-  
+
   const newChannel = await Channel.create(payload);
-  
+
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Channel created successfully',
+    message: "Channel created successfully",
     data: newChannel,
   });
 });
@@ -109,14 +233,14 @@ const getAllChannels = catchAsync(async (req: Request, res: Response) => {
     search,
     isActive,
     isVerified,
-    sortBy = 'subscriberCount',
-    sortOrder = 'desc'
+    sortBy = "subscriberCount",
+    sortOrder = "desc",
   } = req.query;
 
   const query: any = {};
 
   // Vendor sees only their own channels; admin sees all channels
-  if (user && user.role === 'vendor') {
+  if (user && user.role === "vendor") {
     query.ownerId = user._id;
   }
 
@@ -124,37 +248,37 @@ const getAllChannels = catchAsync(async (req: Request, res: Response) => {
     query.$text = { $search: search as string };
   }
   if (isActive !== undefined) {
-    query.isActive = isActive === 'true';
+    query.isActive = isActive === "true";
   }
   if (isVerified !== undefined) {
-    query.isVerified = isVerified === 'true';
+    query.isVerified = isVerified === "true";
   }
 
   const sortOptions: any = {};
-  sortOptions[sortBy as string] = sortOrder === 'desc' ? -1 : 1;
+  sortOptions[sortBy as string] = sortOrder === "desc" ? -1 : 1;
 
   const skip = (Number(page) - 1) * Number(limit);
-  
+
   const [channels, total] = await Promise.all([
     Channel.find(query)
-      .populate('ownerId', 'name email')
+      .populate("ownerId", "name email")
       .sort(sortOptions)
       .skip(skip)
       .limit(Number(limit)),
-    Channel.countDocuments(query)
+    Channel.countDocuments(query),
   ]);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Channels retrieved successfully',
+    message: "Channels retrieved successfully",
     data: channels,
     meta: {
       page: Number(page),
       limit: Number(limit),
       total,
-      totalPages: Math.ceil(total / Number(limit))
-    }
+      totalPages: Math.ceil(total / Number(limit)),
+    },
   });
 });
 
@@ -162,24 +286,29 @@ const getAllChannels = catchAsync(async (req: Request, res: Response) => {
 const getChannelById = catchAsync(async (req: Request, res: Response) => {
   const user = (req as userInterface).user;
   const { id } = req.params;
-  
-  const channel = await Channel.findById(id).populate('ownerId', 'name email');
-  
+
+  const channel = await Channel.findById(id).populate("ownerId", "name email");
+
   if (!channel) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Channel not found',
+      message: "Channel not found",
       data: null,
     });
   }
 
   // Vendors can only access their own channel
-  if (user && user.role === 'vendor' && channel.ownerId && channel.ownerId.toString() !== user._id.toString()) {
+  if (
+    user &&
+    user.role === "vendor" &&
+    channel.ownerId &&
+    channel.ownerId.toString() !== user._id.toString()
+  ) {
     return sendResponse(res, {
       statusCode: httpStatus.FORBIDDEN,
       success: false,
-      message: 'You are not allowed to access this channel',
+      message: "You are not allowed to access this channel",
       data: null,
     });
   }
@@ -187,7 +316,7 @@ const getChannelById = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Channel retrieved successfully',
+    message: "Channel retrieved successfully",
     data: channel,
   });
 });
@@ -202,7 +331,7 @@ const updateChannel = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -212,17 +341,20 @@ const updateChannel = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Channel not found',
+      message: "Channel not found",
       data: null,
     });
   }
 
   // Vendors can only update their own channels
-  if (user.role === 'vendor' && existing.ownerId.toString() !== user._id.toString()) {
+  if (
+    user.role === "vendor" &&
+    existing.ownerId.toString() !== user._id.toString()
+  ) {
     return sendResponse(res, {
       statusCode: httpStatus.FORBIDDEN,
       success: false,
-      message: 'You are not allowed to update this channel',
+      message: "You are not allowed to update this channel",
       data: null,
     });
   }
@@ -232,17 +364,19 @@ const updateChannel = catchAsync(async (req: Request, res: Response) => {
   delete (updateData as any).ownerType;
 
   // Vendors cannot set verified
-  if (user.role === 'vendor') {
+  if (user.role === "vendor") {
     delete (updateData as any).isVerified;
   }
 
-  const channel = await Channel.findByIdAndUpdate(id, updateData, { new: true });
-  
+  const channel = await Channel.findByIdAndUpdate(id, updateData, {
+    new: true,
+  });
+
   if (!channel) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Channel not found',
+      message: "Channel not found",
       data: null,
     });
   }
@@ -250,7 +384,7 @@ const updateChannel = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Channel updated successfully',
+    message: "Channel updated successfully",
     data: channel,
   });
 });
@@ -264,7 +398,7 @@ const deleteChannel = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -274,28 +408,31 @@ const deleteChannel = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Channel not found',
+      message: "Channel not found",
       data: null,
     });
   }
 
   // Vendors can only delete their own channels
-  if (user.role === 'vendor' && existing.ownerId.toString() !== user._id.toString()) {
+  if (
+    user.role === "vendor" &&
+    existing.ownerId.toString() !== user._id.toString()
+  ) {
     return sendResponse(res, {
       statusCode: httpStatus.FORBIDDEN,
       success: false,
-      message: 'You are not allowed to delete this channel',
+      message: "You are not allowed to delete this channel",
       data: null,
     });
   }
-  
+
   const channel = await Channel.findByIdAndDelete(id);
-  
+
   if (!channel) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Channel not found',
+      message: "Channel not found",
       data: null,
     });
   }
@@ -303,7 +440,7 @@ const deleteChannel = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Channel deleted successfully',
+    message: "Channel deleted successfully",
     data: channel,
   });
 });
@@ -317,7 +454,7 @@ const subscribeToChannel = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -329,67 +466,81 @@ const subscribeToChannel = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Channel not found',
+      message: "Channel not found",
       data: null,
     });
   }
 
-  const existingSubscription = await ChannelSubscription.findOne({ channelId, userId });
+  const existingSubscription = await ChannelSubscription.findOne({
+    channelId,
+    userId,
+  });
   if (existingSubscription) {
     return sendResponse(res, {
       statusCode: httpStatus.BAD_REQUEST,
       success: false,
-      message: 'Already subscribed to this channel',
+      message: "Already subscribed to this channel",
       data: null,
     });
   }
 
-  const subscription = await ChannelSubscription.create({ channelId, userId, isNotificationEnabled: true });
+  const subscription = await ChannelSubscription.create({
+    channelId,
+    userId,
+    isNotificationEnabled: true,
+  });
   await Channel.findByIdAndUpdate(channelId, { $inc: { subscriberCount: 1 } });
 
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Subscribed successfully',
+    message: "Subscribed successfully",
     data: subscription,
   });
 });
 
 // Unsubscribe from Channel
-const unsubscribeFromChannel = catchAsync(async (req: Request, res: Response) => {
-  const user = (req as userInterface).user;
-  const { channelId } = req.params;
+const unsubscribeFromChannel = catchAsync(
+  async (req: Request, res: Response) => {
+    const user = (req as userInterface).user;
+    const { channelId } = req.params;
 
-  if (!user) {
+    if (!user) {
+      return sendResponse(res, {
+        statusCode: httpStatus.UNAUTHORIZED,
+        success: false,
+        message: "Unauthorized",
+        data: null,
+      });
+    }
+
+    const userId = user._id;
+
+    const subscription = await ChannelSubscription.findOneAndDelete({
+      channelId,
+      userId,
+    });
+    if (!subscription) {
+      return sendResponse(res, {
+        statusCode: httpStatus.NOT_FOUND,
+        success: false,
+        message: "Subscription not found",
+        data: null,
+      });
+    }
+
+    await Channel.findByIdAndUpdate(channelId, {
+      $inc: { subscriberCount: -1 },
+    });
+
     return sendResponse(res, {
-      statusCode: httpStatus.UNAUTHORIZED,
-      success: false,
-      message: 'Unauthorized',
+      statusCode: httpStatus.OK,
+      success: true,
+      message: "Unsubscribed successfully",
       data: null,
     });
-  }
-
-  const userId = user._id;
-
-  const subscription = await ChannelSubscription.findOneAndDelete({ channelId, userId });
-  if (!subscription) {
-    return sendResponse(res, {
-      statusCode: httpStatus.NOT_FOUND,
-      success: false,
-      message: 'Subscription not found',
-      data: null,
-    });
-  }
-
-  await Channel.findByIdAndUpdate(channelId, { $inc: { subscriberCount: -1 } });
-
-  return sendResponse(res, {
-    statusCode: httpStatus.OK,
-    success: true,
-    message: 'Unsubscribed successfully',
-    data: null,
-  });
-});
+  },
+);
 
 // Toggle Notification for Subscription
 const toggleNotification = catchAsync(async (req: Request, res: Response) => {
@@ -401,7 +552,7 @@ const toggleNotification = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -411,14 +562,14 @@ const toggleNotification = catchAsync(async (req: Request, res: Response) => {
   const subscription = await ChannelSubscription.findOneAndUpdate(
     { channelId, userId },
     { isNotificationEnabled },
-    { new: true }
+    { new: true },
   );
 
   if (!subscription) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Subscription not found',
+      message: "Subscription not found",
       data: null,
     });
   }
@@ -426,7 +577,7 @@ const toggleNotification = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: `Notifications ${isNotificationEnabled ? 'enabled' : 'disabled'} successfully`,
+    message: `Notifications ${isNotificationEnabled ? "enabled" : "disabled"} successfully`,
     data: subscription,
   });
 });
@@ -440,7 +591,7 @@ const checkSubscription = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -452,10 +603,10 @@ const checkSubscription = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Subscription status retrieved',
-    data: { 
+    message: "Subscription status retrieved",
+    data: {
       isSubscribed: !!subscription,
-      isNotificationEnabled: subscription?.isNotificationEnabled || false
+      isNotificationEnabled: subscription?.isNotificationEnabled || false,
     },
   });
 });
@@ -468,7 +619,7 @@ const getUserSubscriptions = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -476,14 +627,14 @@ const getUserSubscriptions = catchAsync(async (req: Request, res: Response) => {
   const userId = user._id;
 
   const subscriptions = await ChannelSubscription.find({ userId })
-    .populate('channelId')
+    .populate("channelId")
     .sort({ createdAt: -1 });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'User subscriptions retrieved',
-    data: subscriptions.map(sub => sub.channelId),
+    message: "User subscriptions retrieved",
+    data: subscriptions.map((sub) => sub.channelId),
   });
 });
 
@@ -491,7 +642,7 @@ const getUserSubscriptions = catchAsync(async (req: Request, res: Response) => {
 
 // Create Watch Video
 const createWatchVideo = catchAsync(async (req: Request, res: Response) => {
-  const videoData = req.body;
+  const videoData = normalizeHomeFields({ ...req.body });
 
   // Verify channel exists
   const channel = await Channel.findById(videoData.channelId);
@@ -499,27 +650,34 @@ const createWatchVideo = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Channel not found',
+      message: "Channel not found",
       data: null,
     });
   }
 
   // Calculate total episodes for series
-  if (videoData.videoType === 'series' && videoData.seasons) {
+  if (videoData.videoType === "series" && videoData.seasons) {
     videoData.totalEpisodes = videoData.seasons.reduce(
       (total: number, season: any) => total + (season.episodes?.length || 0),
-      0
+      0,
     );
   }
 
   const newVideo = await WatchVideo.create(videoData);
 
+  // Populate home references so the response contains full objects
+  await newVideo.populate(HOME_POPULATE);
+
   // Auto-trigger Cloudflare MP4 download generation so the download URL is ready for users.
   // Extract UID from stored field or from the iframe videoUrl.
-  const cfUid: string = (videoData.cloudflareVideoUid as string) || (() => {
-    const m = (videoData.videoUrl as string || '').match(/cloudflarestream\.com\/([a-f0-9]+)\//i);
-    return m ? m[1] : '';
-  })();
+  const cfUid: string =
+    (videoData.cloudflareVideoUid as string) ||
+    (() => {
+      const m = ((videoData.videoUrl as string) || "").match(
+        /cloudflarestream\.com\/([a-f0-9]+)\//i,
+      );
+      return m ? m[1] : "";
+    })();
   if (cfUid) {
     // Fire-and-forget — don't await so video creation isn't delayed
     triggerCloudflareDownload(cfUid).catch(() => {});
@@ -532,17 +690,17 @@ const createWatchVideo = catchAsync(async (req: Request, res: Response) => {
       channelName: channel.name,
       videoId: newVideo._id as mongoose.Types.ObjectId,
       videoTitle: newVideo.title,
-      thumbnailUrl: newVideo.thumbnailUrl
+      thumbnailUrl: newVideo.thumbnailUrl,
     });
   } catch (notifError) {
-    console.error('Error sending notifications:', notifError);
+    console.error("Error sending notifications:", notifError);
     // Don't fail the video creation if notifications fail
   }
 
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Video created successfully',
+    message: "Video created successfully",
     data: newVideo,
   });
 });
@@ -565,13 +723,20 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
     isFeatured,
     minPrice,
     maxPrice,
-    sortBy = 'createdAt',
-    sortOrder = 'desc',
-    uploadedBy
+    sortBy = "createdAt",
+    sortOrder = "desc",
+    uploadedBy,
+    // Home page / listing filters
+    homeSection,
+    homeSectionTitle,
+    popularGenre,
+    popularLanguage,
+    sectionType,
+    homeBanner,
   } = req.query;
 
-  const isAdmin = user && user.role === 'admin';
-  const isVendor = user && user.role === 'vendor';
+  const isAdmin = user && user.role === "admin";
+  const isVendor = user && user.role === "vendor";
   const isAdminOrVendor = isAdmin || isVendor;
 
   // Admin sees ALL videos (active + inactive), vendor sees only their own channel's videos (all statuses), public sees only active
@@ -579,7 +744,9 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
 
   // Vendor sees only videos belonging to their channels (all statuses, active + inactive)
   if (isVendor) {
-    const vendorChannelIds = await Channel.find({ ownerId: user._id }).distinct('_id');
+    const vendorChannelIds = await Channel.find({ ownerId: user._id }).distinct(
+      "_id",
+    );
     query.channelId = { $in: vendorChannelIds };
     delete query.isActive;
   }
@@ -593,11 +760,10 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
         isScheduled: true,
         $and: [
           { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-          { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-        ]
-      }
+          { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] },
+        ],
+      },
     ];
-
   }
 
   if (search) {
@@ -610,9 +776,31 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
   if (genre) query.genres = { $in: [genre] };
   if (language) query.languages = { $in: [language] };
   if (status) query.status = status;
-  if (isFree !== undefined) query.isFree = isFree === 'true';
-  if (isFeatured !== undefined) query.isFeatured = isFeatured === 'true';
-  if (uploadedBy && (!user || user.role !== 'vendor')) query.uploadedBy = uploadedBy;
+  if (isFree !== undefined) query.isFree = isFree === "true";
+  if (isFeatured !== undefined) query.isFeatured = isFeatured === "true";
+  if (uploadedBy && (!user || user.role !== "vendor"))
+    query.uploadedBy = uploadedBy;
+
+  // Home page / listing filters (reference filters only when they are real ids)
+  if (typeof homeSection === "string" && mongoose.isValidObjectId(homeSection))
+    query.homeSection = homeSection;
+  if (
+    typeof homeSectionTitle === "string" &&
+    mongoose.isValidObjectId(homeSectionTitle)
+  )
+    query.homeSectionTitle = homeSectionTitle;
+  if (
+    typeof popularGenre === "string" &&
+    mongoose.isValidObjectId(popularGenre)
+  )
+    query.PopularGenres = { $in: [popularGenre] };
+  if (
+    typeof popularLanguage === "string" &&
+    mongoose.isValidObjectId(popularLanguage)
+  )
+    query.PopularLanguages = { $in: [popularLanguage] };
+  if (sectionType) query.sectionType = sectionType;
+  if (homeBanner !== undefined) query.homeBanner = homeBanner === "true";
 
   // Hide videos uploaded by blocked vendors (public only). Admin-uploaded videos
   // (uploadedByType === 'admin') pass through because their uploader is not in
@@ -621,9 +809,13 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
   if (!isAdminOrVendor) {
     const blockedVendorIds = await getBlockedVendorUserIds();
     if (blockedVendorIds.length > 0) {
-      if (query.uploadedBy && typeof query.uploadedBy === 'string') {
+      if (query.uploadedBy && typeof query.uploadedBy === "string") {
         // Requested a specific uploader — if blocked, force empty result set.
-        if (blockedVendorIds.some((bid) => String(bid) === String(query.uploadedBy))) {
+        if (
+          blockedVendorIds.some(
+            (bid) => String(bid) === String(query.uploadedBy),
+          )
+        ) {
           query._id = null;
         }
       } else {
@@ -631,7 +823,7 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
       }
     }
   }
-  
+
   if (minPrice || maxPrice) {
     query.defaultPrice = {};
     if (minPrice) query.defaultPrice.$gte = Number(minPrice);
@@ -639,18 +831,19 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
   }
 
   const sortOptions: any = {};
-  sortOptions[sortBy as string] = sortOrder === 'desc' ? -1 : 1;
+  sortOptions[sortBy as string] = sortOrder === "desc" ? -1 : 1;
 
   const skip = (Number(page) - 1) * Number(limit);
 
   const [videos, total] = await Promise.all([
     WatchVideo.find(query)
-      .populate('channelId', 'name logoUrl isVerified')
-      .populate('categoryId', 'name')
+      .populate("channelId", "name logoUrl isVerified")
+      .populate("categoryId", "name")
+      .populate(HOME_POPULATE)
       .sort(sortOptions)
       .skip(skip)
       .limit(Number(limit)),
-    WatchVideo.countDocuments(query)
+    WatchVideo.countDocuments(query),
   ]);
 
   // Strip sensitive video URLs from list response for public users
@@ -667,14 +860,14 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Videos retrieved successfully',
+    message: "Videos retrieved successfully",
     data: responseVideos,
     meta: {
       page: Number(page),
       limit: Number(limit),
       total,
-      totalPages: Math.ceil(total / Number(limit))
-    }
+      totalPages: Math.ceil(total / Number(limit)),
+    },
   });
 });
 
@@ -683,21 +876,29 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   const { countryCode } = req.query;
   const user = (req as userInterface).user;
-  const isAdminOrVendor = user && (user.role === 'admin' || user.role === 'vendor');
+  const isAdminOrVendor =
+    user && (user.role === "admin" || user.role === "vendor");
   // Handle userId - filter out 'null', 'undefined', or empty strings
-  const userId = req.query.userId && req.query.userId !== 'null' && req.query.userId !== 'undefined' 
-    ? req.query.userId 
-    : (user?._id || null);
+  const userId =
+    req.query.userId &&
+    req.query.userId !== "null" &&
+    req.query.userId !== "undefined"
+      ? req.query.userId
+      : user?._id || null;
 
   const video = await WatchVideo.findById(id)
-    .populate('channelId', 'name logoUrl bannerUrl isVerified subscriberCount description')
-    .populate('categoryId', 'name');
+    .populate(
+      "channelId",
+      "name logoUrl bannerUrl isVerified subscriberCount description",
+    )
+    .populate("categoryId", "name")
+    .populate(HOME_POPULATE);
 
   if (!video || (!isAdminOrVendor && !video.isActive)) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Video not found',
+      message: "Video not found",
       data: null,
     });
   }
@@ -706,8 +907,12 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
   const videoData = video as any;
   if (videoData.isScheduled) {
     const now = new Date();
-    const visibleFrom = videoData.visibleFrom ? new Date(videoData.visibleFrom) : null;
-    const visibleUntil = videoData.visibleUntil ? new Date(videoData.visibleUntil) : null;
+    const visibleFrom = videoData.visibleFrom
+      ? new Date(videoData.visibleFrom)
+      : null;
+    const visibleUntil = videoData.visibleUntil
+      ? new Date(videoData.visibleUntil)
+      : null;
 
     // Check if video is not yet visible
     if (visibleFrom && now < visibleFrom) {
@@ -724,7 +929,7 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
       return sendResponse(res, {
         statusCode: httpStatus.GONE,
         success: false,
-        message: 'This video is no longer available',
+        message: "This video is no longer available",
         data: { expiredAt: visibleUntil },
       });
     }
@@ -732,11 +937,11 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
 
   // Get price based on country
   let price = video.defaultPrice;
-  let currency = 'INR';
-  
+  let currency = "INR";
+
   if (countryCode && video.countryPricing && video.countryPricing.length > 0) {
     const countryPrice = (video.countryPricing as any[]).find(
-      (cp) => cp.countryCode === countryCode && cp.isActive
+      (cp) => cp.countryCode === countryCode && cp.isActive,
     );
     if (countryPrice) {
       price = countryPrice.price as number;
@@ -747,29 +952,28 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
   // Check if user has purchased
   let hasPurchased = false;
   let isSubscribed = false;
-  
+
   if (userId) {
     const purchase = await VideoPurchase.findOne({
       userId,
       videoId: id,
-      paymentStatus: 'completed',
-      $or: [
-        { expiresAt: null },
-        { expiresAt: { $gt: new Date() } }
-      ]
+      paymentStatus: "completed",
+      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
     });
     hasPurchased = !!purchase;
 
     const subscription = await ChannelSubscription.findOne({
       userId,
-      channelId: video.channelId._id
+      channelId: video.channelId._id,
     });
     isSubscribed = !!subscription;
   }
 
   // Increment view count
   await WatchVideo.findByIdAndUpdate(id, { $inc: { viewCount: 1 } });
-  await Channel.findByIdAndUpdate(video.channelId._id, { $inc: { totalViews: 1 } });
+  await Channel.findByIdAndUpdate(video.channelId._id, {
+    $inc: { totalViews: 1 },
+  });
 
   // SECURITY: Hide video URLs for paid content that user hasn't purchased
   // Users must use the /stream endpoint to get secure, time-limited URLs
@@ -782,38 +986,59 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
   let downloadUrl: string | null = null;
 
   // Resolve the Cloudflare UID — prefer stored field, fall back to extracting from videoUrl
-  let resolvedCloudflareUid: string | null = videoObj.cloudflareVideoUid || null;
+  let resolvedCloudflareUid: string | null =
+    videoObj.cloudflareVideoUid || null;
   if (!resolvedCloudflareUid && videoObj.videoUrl) {
     // videoUrl format: https://customer-<code>.cloudflarestream.com/<uid>/iframe
-    const cfMatch = videoObj.videoUrl.match(/cloudflarestream\.com\/([a-f0-9]+)\//i);
+    const cfMatch = videoObj.videoUrl.match(
+      /cloudflarestream\.com\/([a-f0-9]+)\//i,
+    );
     if (cfMatch) {
       resolvedCloudflareUid = cfMatch[1];
-      console.log(`[WatchVideo] Extracted Cloudflare UID from videoUrl: ${resolvedCloudflareUid}`);
+      console.log(
+        `[WatchVideo] Extracted Cloudflare UID from videoUrl: ${resolvedCloudflareUid}`,
+      );
     }
   }
 
-  console.log(`[WatchVideo] canWatch=${canWatch}, isAdminOrVendor=${isAdminOrVendor}, resolvedCloudflareUid=${resolvedCloudflareUid}, cloudflareCustomerCode=${cloudflareCustomerCode ? 'set' : 'NOT SET'}`);
+  console.log(
+    `[WatchVideo] canWatch=${canWatch}, isAdminOrVendor=${isAdminOrVendor}, resolvedCloudflareUid=${resolvedCloudflareUid}, cloudflareCustomerCode=${cloudflareCustomerCode ? "set" : "NOT SET"}`,
+  );
 
-  if ((canWatch || isAdminOrVendor) && resolvedCloudflareUid && cloudflareCustomerCode) {
+  if (
+    (canWatch || isAdminOrVendor) &&
+    resolvedCloudflareUid &&
+    cloudflareCustomerCode
+  ) {
     downloadUrl = `https://customer-${cloudflareCustomerCode}.cloudflarestream.com/${resolvedCloudflareUid}/downloads/default.mp4`;
     console.log(`[WatchVideo] downloadUrl generated: ${downloadUrl}`);
   } else {
-    console.log(`[WatchVideo] downloadUrl NOT generated — missing: ${!resolvedCloudflareUid ? 'cloudflareUid' : ''} ${!cloudflareCustomerCode ? 'CLOUDFLARE_STREAM_CUSTOMER_CODE env var' : ''}`);
+    console.log(
+      `[WatchVideo] downloadUrl NOT generated — missing: ${!resolvedCloudflareUid ? "cloudflareUid" : ""} ${!cloudflareCustomerCode ? "CLOUDFLARE_STREAM_CUSTOMER_CODE env var" : ""}`,
+    );
   }
-  
+
   // Build per-episode downloadUrls for series (only when user can watch or is admin/vendor)
-  if (videoObj.seasons && (canWatch || isAdminOrVendor) && cloudflareCustomerCode) {
+  if (
+    videoObj.seasons &&
+    (canWatch || isAdminOrVendor) &&
+    cloudflareCustomerCode
+  ) {
     videoObj.seasons = videoObj.seasons.map((season: any) => ({
       ...season,
       episodes: season.episodes?.map((ep: any) => {
         let epUid: string | null = ep.cloudflareVideoUid || null;
         if (!epUid && ep.videoUrl) {
-          const epMatch = ep.videoUrl.match(/cloudflarestream\.com\/([a-f0-9]+)\//i);
+          const epMatch = ep.videoUrl.match(
+            /cloudflarestream\.com\/([a-f0-9]+)\//i,
+          );
           if (epMatch) epUid = epMatch[1];
         }
         return {
           ...ep,
-          downloadUrl: epUid ? `https://customer-${cloudflareCustomerCode}.cloudflarestream.com/${epUid}/downloads/default.mp4` : null,
+          downloadUrl: epUid
+            ? `https://customer-${cloudflareCustomerCode}.cloudflarestream.com/${epUid}/downloads/default.mp4`
+            : null,
         };
       }),
     }));
@@ -831,7 +1056,7 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
           ...ep,
           videoUrl: null, // Hide episode video URL
           downloadUrl: null, // Hide episode download URL
-        }))
+        })),
       }));
     }
   }
@@ -839,7 +1064,7 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Video retrieved successfully',
+    message: "Video retrieved successfully",
     data: {
       ...videoObj,
       userPrice: price,
@@ -857,13 +1082,25 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
 // Update Watch Video
 const updateWatchVideo = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const updateData = { ...req.body };
+  const updateData = normalizeHomeFields({ ...req.body });
 
   // Protect critical media fields from being accidentally wiped
   // Only update these fields if a non-empty value is explicitly provided
-  const protectedMediaFields = ['videoUrl', 'trailerUrl', 'thumbnailUrl', 'posterUrl', 'cloudflareVideoUid', 'cloudflareTrailerUid'];
+  const protectedMediaFields = [
+    "videoUrl",
+    "trailerUrl",
+    "thumbnailUrl",
+    "posterUrl",
+    "cloudflareVideoUid",
+    "cloudflareTrailerUid",
+  ];
   for (const field of protectedMediaFields) {
-    if (field in updateData && (updateData[field] === null || updateData[field] === undefined || updateData[field] === '')) {
+    if (
+      field in updateData &&
+      (updateData[field] === null ||
+        updateData[field] === undefined ||
+        updateData[field] === "")
+    ) {
       delete updateData[field];
     }
   }
@@ -872,17 +1109,19 @@ const updateWatchVideo = catchAsync(async (req: Request, res: Response) => {
   if (updateData.seasons) {
     updateData.totalEpisodes = updateData.seasons.reduce(
       (total: number, season: any) => total + (season.episodes?.length || 0),
-      0
+      0,
     );
   }
 
-  const video = await WatchVideo.findByIdAndUpdate(id, updateData, { new: true });
+  const video = await WatchVideo.findByIdAndUpdate(id, updateData, {
+    new: true,
+  }).populate(HOME_POPULATE);
 
   if (!video) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Video not found',
+      message: "Video not found",
       data: null,
     });
   }
@@ -890,12 +1129,11 @@ const updateWatchVideo = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Video updated successfully',
+    message: "Video updated successfully",
     data: video,
   });
 });
 
-// Delete Watch Video
 // Delete Watch Video (hard delete)
 const deleteWatchVideo = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
@@ -906,7 +1144,7 @@ const deleteWatchVideo = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Video not found',
+      message: "Video not found",
       data: null,
     });
   }
@@ -914,7 +1152,7 @@ const deleteWatchVideo = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Video deleted successfully',
+    message: "Video deleted successfully",
     data: video,
   });
 });
@@ -925,17 +1163,18 @@ const getFeaturedVideos = catchAsync(async (req: Request, res: Response) => {
 
   const videos = await WatchVideo.find({
     isActive: true,
-    status: 'published',
-    isFeatured: true
+    status: "published",
+    isFeatured: true,
   })
-    .populate('channelId', 'name logoUrl isVerified')
+    .populate("channelId", "name logoUrl isVerified")
+    .populate(HOME_POPULATE)
     .sort({ viewCount: -1 })
     .limit(Number(limit));
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Featured videos retrieved',
+    message: "Featured videos retrieved",
     data: videos,
   });
 });
@@ -950,17 +1189,18 @@ const getTrendingVideos = catchAsync(async (req: Request, res: Response) => {
 
   const videos = await WatchVideo.find({
     isActive: true,
-    status: 'published',
-    updatedAt: { $gte: weekAgo }
+    status: "published",
+    updatedAt: { $gte: weekAgo },
   })
-    .populate('channelId', 'name logoUrl isVerified')
+    .populate("channelId", "name logoUrl isVerified")
+    .populate(HOME_POPULATE)
     .sort({ viewCount: -1 })
     .limit(Number(limit));
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Trending videos retrieved',
+    message: "Trending videos retrieved",
     data: videos,
   });
 });
@@ -976,29 +1216,30 @@ const getVideosByChannel = catchAsync(async (req: Request, res: Response) => {
     WatchVideo.find({
       channelId,
       isActive: true,
-      status: 'published'
+      status: "published",
     })
+      .populate(HOME_POPULATE)
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(Number(limit)),
     WatchVideo.countDocuments({
       channelId,
       isActive: true,
-      status: 'published'
-    })
+      status: "published",
+    }),
   ]);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Channel videos retrieved',
+    message: "Channel videos retrieved",
     data: videos,
     meta: {
       page: Number(page),
       limit: Number(limit),
       total,
-      totalPages: Math.ceil(total / Number(limit))
-    }
+      totalPages: Math.ceil(total / Number(limit)),
+    },
   });
 });
 
@@ -1008,7 +1249,7 @@ const getRecommendedVideos = catchAsync(async (req: Request, res: Response) => {
 
   let query: any = {
     isActive: true,
-    status: 'published'
+    status: "published",
   };
 
   if (videoId) {
@@ -1017,21 +1258,22 @@ const getRecommendedVideos = catchAsync(async (req: Request, res: Response) => {
       query.$or = [
         { genres: { $in: currentVideo.genres } },
         { category: currentVideo.category },
-        { channelId: currentVideo.channelId }
+        { channelId: currentVideo.channelId },
       ];
       query._id = { $ne: videoId };
     }
   }
 
   const videos = await WatchVideo.find(query)
-    .populate('channelId', 'name logoUrl isVerified')
+    .populate("channelId", "name logoUrl isVerified")
+    .populate(HOME_POPULATE)
     .sort({ viewCount: -1, averageRating: -1 })
     .limit(Number(limit));
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Recommended videos retrieved',
+    message: "Recommended videos retrieved",
     data: videos,
   });
 });
@@ -1044,24 +1286,24 @@ const addEpisode = catchAsync(async (req: Request, res: Response) => {
   const episodeData = req.body;
 
   const video = await WatchVideo.findById(videoId);
-  if (!video || video.videoType !== 'series') {
+  if (!video || video.videoType !== "series") {
     return sendResponse(res, {
       statusCode: httpStatus.BAD_REQUEST,
       success: false,
-      message: 'Video not found or not a series',
+      message: "Video not found or not a series",
       data: null,
     });
   }
 
   const seasonIndex = video.seasons?.findIndex(
-    (s: any) => s.seasonNumber === Number(seasonNumber)
+    (s: any) => s.seasonNumber === Number(seasonNumber),
   );
 
   if (seasonIndex === undefined || seasonIndex === -1) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Season not found',
+      message: "Season not found",
       data: null,
     });
   }
@@ -1069,15 +1311,16 @@ const addEpisode = catchAsync(async (req: Request, res: Response) => {
   (video.seasons![seasonIndex] as any).episodes.push(episodeData);
   video.totalEpisodes = video.seasons!.reduce(
     (total: number, season: any) => total + season.episodes.length,
-    0
+    0,
   );
 
   await video.save();
+  await video.populate(HOME_POPULATE);
 
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Episode added successfully',
+    message: "Episode added successfully",
     data: video,
   });
 });
@@ -1088,11 +1331,11 @@ const addSeason = catchAsync(async (req: Request, res: Response) => {
   const seasonData = req.body;
 
   const video = await WatchVideo.findById(videoId);
-  if (!video || video.videoType !== 'series') {
+  if (!video || video.videoType !== "series") {
     return sendResponse(res, {
       statusCode: httpStatus.BAD_REQUEST,
       success: false,
-      message: 'Video not found or not a series',
+      message: "Video not found or not a series",
       data: null,
     });
   }
@@ -1100,11 +1343,12 @@ const addSeason = catchAsync(async (req: Request, res: Response) => {
   if (!video.seasons) video.seasons = [];
   video.seasons.push(seasonData);
   await video.save();
+  await video.populate(HOME_POPULATE);
 
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Season added successfully',
+    message: "Season added successfully",
     data: video,
   });
 });
@@ -1116,25 +1360,27 @@ const createCategory = catchAsync(async (req: Request, res: Response) => {
   const categoryData = { ...req.body };
 
   // Clean up empty string values that should be null or undefined
-  if (categoryData.parentId === '' || categoryData.parentId === null) {
+  if (categoryData.parentId === "" || categoryData.parentId === null) {
     delete categoryData.parentId;
   }
-  if (categoryData.imageUrl === '') {
+  if (categoryData.imageUrl === "") {
     delete categoryData.imageUrl;
   }
-  if (categoryData.iconUrl === '') {
+  if (categoryData.iconUrl === "") {
     delete categoryData.iconUrl;
   }
-  if (categoryData.description === '') {
+  if (categoryData.description === "") {
     delete categoryData.description;
   }
 
-  const existingCategory = await WatchVideoCategory.findOne({ name: categoryData.name });
+  const existingCategory = await WatchVideoCategory.findOne({
+    name: categoryData.name,
+  });
   if (existingCategory) {
     return sendResponse(res, {
       statusCode: httpStatus.BAD_REQUEST,
       success: false,
-      message: 'Category already exists',
+      message: "Category already exists",
       data: null,
     });
   }
@@ -1144,20 +1390,22 @@ const createCategory = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Category created successfully',
+    message: "Category created successfully",
     data: category,
   });
 });
 
 // Get All Categories
 const getAllCategories = catchAsync(async (req: Request, res: Response) => {
-  const categories = await WatchVideoCategory.find({ isActive: true })
-    .sort({ order: 1, name: 1 });
+  const categories = await WatchVideoCategory.find({ isActive: true }).sort({
+    order: 1,
+    name: 1,
+  });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Categories retrieved successfully',
+    message: "Categories retrieved successfully",
     data: categories,
   });
 });
@@ -1168,23 +1416,25 @@ const updateCategory = catchAsync(async (req: Request, res: Response) => {
   const updateData = { ...req.body };
 
   // Clean up empty string values that should be null or undefined
-  if (updateData.parentId === '' || updateData.parentId === null) {
+  if (updateData.parentId === "" || updateData.parentId === null) {
     updateData.parentId = null; // Set to null to clear the parent
   }
-  if (updateData.imageUrl === '') {
+  if (updateData.imageUrl === "") {
     delete updateData.imageUrl;
   }
-  if (updateData.iconUrl === '') {
+  if (updateData.iconUrl === "") {
     delete updateData.iconUrl;
   }
 
-  const category = await WatchVideoCategory.findByIdAndUpdate(id, updateData, { new: true });
+  const category = await WatchVideoCategory.findByIdAndUpdate(id, updateData, {
+    new: true,
+  });
 
   if (!category) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Category not found',
+      message: "Category not found",
       data: null,
     });
   }
@@ -1192,7 +1442,7 @@ const updateCategory = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Category updated successfully',
+    message: "Category updated successfully",
     data: category,
   });
 });
@@ -1204,14 +1454,14 @@ const deleteCategory = catchAsync(async (req: Request, res: Response) => {
   const category = await WatchVideoCategory.findByIdAndUpdate(
     id,
     { isActive: false },
-    { new: true }
+    { new: true },
   );
 
   if (!category) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Category not found',
+      message: "Category not found",
       data: null,
     });
   }
@@ -1219,7 +1469,7 @@ const deleteCategory = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Category deleted successfully',
+    message: "Category deleted successfully",
     data: category,
   });
 });
@@ -1235,7 +1485,7 @@ const addReview = catchAsync(async (req: Request, res: Response) => {
   const hasPurchased = await VideoPurchase.findOne({
     userId,
     videoId,
-    paymentStatus: 'completed'
+    paymentStatus: "completed",
   });
 
   const video = await WatchVideo.findById(videoId);
@@ -1243,7 +1493,7 @@ const addReview = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Video not found',
+      message: "Video not found",
       data: null,
     });
   }
@@ -1252,22 +1502,23 @@ const addReview = catchAsync(async (req: Request, res: Response) => {
   const review = await VideoReview.findOneAndUpdate(
     { videoId, userId },
     { rating, reviewText, isVerified: !!hasPurchased },
-    { upsert: true, new: true }
+    { upsert: true, new: true },
   );
 
   // Recalculate average rating
   const allReviews = await VideoReview.find({ videoId });
-  const avgRating = allReviews.reduce((sum, r: any) => sum + r.rating, 0) / allReviews.length;
+  const avgRating =
+    allReviews.reduce((sum, r: any) => sum + r.rating, 0) / allReviews.length;
 
   await WatchVideo.findByIdAndUpdate(videoId, {
     averageRating: avgRating,
-    totalRatings: allReviews.length
+    totalRatings: allReviews.length,
   });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Review submitted successfully',
+    message: "Review submitted successfully",
     data: review,
   });
 });
@@ -1281,24 +1532,24 @@ const getVideoReviews = catchAsync(async (req: Request, res: Response) => {
 
   const [reviews, total] = await Promise.all([
     VideoReview.find({ videoId })
-      .populate('userId', 'name image')
+      .populate("userId", "name image")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(Number(limit)),
-    VideoReview.countDocuments({ videoId })
+    VideoReview.countDocuments({ videoId }),
   ]);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Reviews retrieved successfully',
+    message: "Reviews retrieved successfully",
     data: reviews,
     meta: {
       page: Number(page),
       limit: Number(limit),
       total,
-      totalPages: Math.ceil(total / Number(limit))
-    }
+      totalPages: Math.ceil(total / Number(limit)),
+    },
   });
 });
 
@@ -1314,9 +1565,9 @@ const toggleLike = catchAsync(async (req: Request, res: Response) => {
   if (existingLike) {
     await VideoLike.deleteOne({ _id: existingLike._id });
     const video = await WatchVideo.findByIdAndUpdate(
-      videoId, 
+      videoId,
       { $inc: { likeCount: -1 } },
-      { new: true }
+      { new: true },
     );
 
     const newLikeCount = Math.max(0, video?.likeCount || 0);
@@ -1327,21 +1578,21 @@ const toggleLike = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,
-      message: 'Like removed',
+      message: "Like removed",
       data: { liked: false, likeCount: newLikeCount },
     });
   } else {
     await VideoLike.create({ videoId, userId });
     const video = await WatchVideo.findByIdAndUpdate(
-      videoId, 
+      videoId,
       { $inc: { likeCount: 1 } },
-      { new: true }
+      { new: true },
     );
 
     return sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,
-      message: 'Video liked',
+      message: "Video liked",
       data: { liked: true, likeCount: video?.likeCount || 1 },
     });
   }
@@ -1356,7 +1607,7 @@ const checkLikeStatus = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Like status retrieved',
+    message: "Like status retrieved",
     data: { liked: !!like },
   });
 });
@@ -1372,7 +1623,7 @@ const updateWatchProgress = catchAsync(async (req: Request, res: Response) => {
     totalDuration,
     episodeId,
     seasonNumber,
-    episodeNumber
+    episodeNumber,
   } = req.body;
 
   const progress = Math.round((watchedDuration / totalDuration) * 100);
@@ -1387,15 +1638,15 @@ const updateWatchProgress = catchAsync(async (req: Request, res: Response) => {
       isCompleted,
       seasonNumber,
       episodeNumber,
-      lastWatchedAt: new Date()
+      lastWatchedAt: new Date(),
     },
-    { upsert: true, new: true }
+    { upsert: true, new: true },
   );
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Watch progress updated',
+    message: "Watch progress updated",
     data: history,
   });
 });
@@ -1409,24 +1660,24 @@ const getWatchHistory = catchAsync(async (req: Request, res: Response) => {
 
   const [history, total] = await Promise.all([
     VideoWatchHistory.find({ userId })
-      .populate('videoId', 'title thumbnailUrl duration videoType')
+      .populate("videoId", "title thumbnailUrl duration videoType")
       .sort({ lastWatchedAt: -1 })
       .skip(skip)
       .limit(Number(limit)),
-    VideoWatchHistory.countDocuments({ userId })
+    VideoWatchHistory.countDocuments({ userId }),
   ]);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Watch history retrieved',
+    message: "Watch history retrieved",
     data: history,
     meta: {
       page: Number(page),
       limit: Number(limit),
       total,
-      totalPages: Math.ceil(total / Number(limit))
-    }
+      totalPages: Math.ceil(total / Number(limit)),
+    },
   });
 });
 
@@ -1438,16 +1689,19 @@ const getContinueWatching = catchAsync(async (req: Request, res: Response) => {
   const history = await VideoWatchHistory.find({
     userId,
     isCompleted: false,
-    progress: { $gt: 0, $lt: 90 }
+    progress: { $gt: 0, $lt: 90 },
   })
-    .populate('videoId', 'title thumbnailUrl posterUrl duration videoType channelId')
+    .populate(
+      "videoId",
+      "title thumbnailUrl posterUrl duration videoType channelId",
+    )
     .sort({ lastWatchedAt: -1 })
     .limit(Number(limit));
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Continue watching list retrieved',
+    message: "Continue watching list retrieved",
     data: history,
   });
 });
@@ -1464,33 +1718,30 @@ const getUserPurchases = catchAsync(async (req: Request, res: Response) => {
   const [purchases, total] = await Promise.all([
     VideoPurchase.find({
       userId,
-      paymentStatus: 'completed',
-      $or: [
-        { expiresAt: null },
-        { expiresAt: { $gt: new Date() } }
-      ]
+      paymentStatus: "completed",
+      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
     })
-      .populate('videoId', 'title thumbnailUrl posterUrl duration videoType')
+      .populate("videoId", "title thumbnailUrl posterUrl duration videoType")
       .sort({ purchasedAt: -1 })
       .skip(skip)
       .limit(Number(limit)),
     VideoPurchase.countDocuments({
       userId,
-      paymentStatus: 'completed'
-    })
+      paymentStatus: "completed",
+    }),
   ]);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'User purchases retrieved',
+    message: "User purchases retrieved",
     data: purchases,
     meta: {
       page: Number(page),
       limit: Number(limit),
       total,
-      totalPages: Math.ceil(total / Number(limit))
-    }
+      totalPages: Math.ceil(total / Number(limit)),
+    },
   });
 });
 
@@ -1503,7 +1754,7 @@ const checkVideoAccess = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Video not found',
+      message: "Video not found",
       data: null,
     });
   }
@@ -1512,29 +1763,26 @@ const checkVideoAccess = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,
-      message: 'Video is free to watch',
-      data: { hasAccess: true, reason: 'free' },
+      message: "Video is free to watch",
+      data: { hasAccess: true, reason: "free" },
     });
   }
 
   const purchase = await VideoPurchase.findOne({
     userId,
     videoId,
-    paymentStatus: 'completed',
-    $or: [
-      { expiresAt: null },
-      { expiresAt: { $gt: new Date() } }
-    ]
+    paymentStatus: "completed",
+    $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
   });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Access status retrieved',
+    message: "Access status retrieved",
     data: {
       hasAccess: !!purchase,
-      reason: purchase ? 'purchased' : 'not_purchased',
-      purchase: purchase || null
+      reason: purchase ? "purchased" : "not_purchased",
+      purchase: purchase || null,
     },
   });
 });
@@ -1542,23 +1790,29 @@ const checkVideoAccess = catchAsync(async (req: Request, res: Response) => {
 // ==================== SECURE VIDEO STREAMING ====================
 
 // Generate secure signed token for video streaming
-const generateStreamToken = (videoId: string, userId: string, expiresInMinutes: number = 60): string => {
+const generateStreamToken = (
+  videoId: string,
+  userId: string,
+  expiresInMinutes: number = 60,
+): string => {
   const payload = {
     videoId,
     userId,
     iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + (expiresInMinutes * 60),
-    nonce: crypto.randomBytes(16).toString('hex'),
+    exp: Math.floor(Date.now() / 1000) + expiresInMinutes * 60,
+    nonce: crypto.randomBytes(16).toString("hex"),
   };
-  
-  const secret = process.env.JWT_SECRET || 'your-secret-key';
+
+  const secret = process.env.JWT_SECRET || "your-secret-key";
   return jwt.sign(payload, secret);
 };
 
 // Verify stream token
-const verifyStreamToken = (token: string): { valid: boolean; payload?: any; error?: string } => {
+const verifyStreamToken = (
+  token: string,
+): { valid: boolean; payload?: any; error?: string } => {
   try {
-    const secret = process.env.JWT_SECRET || 'your-secret-key';
+    const secret = process.env.JWT_SECRET || "your-secret-key";
     const payload = jwt.verify(token, secret);
     return { valid: true, payload };
   } catch (error: any) {
@@ -1575,7 +1829,7 @@ const getSecureVideoStream = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.BAD_REQUEST,
       success: false,
-      message: 'Video ID is required',
+      message: "Video ID is required",
       data: null,
     });
   }
@@ -1586,30 +1840,37 @@ const getSecureVideoStream = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Video not found',
+      message: "Video not found",
       data: null,
     });
   }
 
   // If video is free, generate stream token and return URL
   if (video.isFree) {
-    const streamToken = generateStreamToken(videoId, userId as string || 'anonymous', 60);
+    const streamToken = generateStreamToken(
+      videoId,
+      (userId as string) || "anonymous",
+      60,
+    );
     const videoDataFree = video as any;
     const cfCodeFree = process.env.CLOUDFLARE_STREAM_CUSTOMER_CODE;
     // Resolve UID: prefer stored field, fall back to extracting from videoUrl
     let freeUid = videoDataFree.cloudflareVideoUid || null;
     if (!freeUid && videoDataFree.videoUrl) {
-      const m = videoDataFree.videoUrl.match(/cloudflarestream\.com\/([a-f0-9]+)\//i);
+      const m = videoDataFree.videoUrl.match(
+        /cloudflarestream\.com\/([a-f0-9]+)\//i,
+      );
       if (m) freeUid = m[1];
     }
-    const downloadUrlFree = freeUid && cfCodeFree
-      ? `https://customer-${cfCodeFree}.cloudflarestream.com/${freeUid}/downloads/default.mp4`
-      : null;
+    const downloadUrlFree =
+      freeUid && cfCodeFree
+        ? `https://customer-${cfCodeFree}.cloudflarestream.com/${freeUid}/downloads/default.mp4`
+        : null;
 
     return sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,
-      message: 'Stream URL generated',
+      message: "Stream URL generated",
       data: {
         streamUrl: video.videoUrl,
         streamToken,
@@ -1625,7 +1886,7 @@ const getSecureVideoStream = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Authentication required to access this video',
+      message: "Authentication required to access this video",
       data: null,
     });
   }
@@ -1634,18 +1895,15 @@ const getSecureVideoStream = catchAsync(async (req: Request, res: Response) => {
   const purchase = await VideoPurchase.findOne({
     userId,
     videoId,
-    paymentStatus: 'completed',
-    $or: [
-      { expiresAt: null },
-      { expiresAt: { $gt: new Date() } }
-    ]
+    paymentStatus: "completed",
+    $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
   });
 
   if (!purchase) {
     return sendResponse(res, {
       statusCode: httpStatus.FORBIDDEN,
       success: false,
-      message: 'You need to purchase this video to watch',
+      message: "You need to purchase this video to watch",
       data: { requiresPurchase: true },
     });
   }
@@ -1663,14 +1921,15 @@ const getSecureVideoStream = catchAsync(async (req: Request, res: Response) => {
     const m = videoData.videoUrl.match(/cloudflarestream\.com\/([a-f0-9]+)\//i);
     if (m) resolvedUid = m[1];
   }
-  const downloadUrl = resolvedUid && cfCode
-    ? `https://customer-${cfCode}.cloudflarestream.com/${resolvedUid}/downloads/default.mp4`
-    : null;
-  
+  const downloadUrl =
+    resolvedUid && cfCode
+      ? `https://customer-${cfCode}.cloudflarestream.com/${resolvedUid}/downloads/default.mp4`
+      : null;
+
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Stream URL generated',
+    message: "Stream URL generated",
     data: {
       streamUrl: videoData.videoUrl,
       streamToken,
@@ -1690,18 +1949,18 @@ const verifyStreamAccess = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Stream token is required',
+      message: "Stream token is required",
       data: null,
     });
   }
 
   const verification = verifyStreamToken(token as string);
-  
+
   if (!verification.valid) {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Invalid or expired stream token',
+      message: "Invalid or expired stream token",
       data: { error: verification.error },
     });
   }
@@ -1709,7 +1968,7 @@ const verifyStreamAccess = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Stream access verified',
+    message: "Stream access verified",
     data: {
       videoId: verification.payload.videoId,
       userId: verification.payload.userId,
@@ -1727,55 +1986,66 @@ const getScheduledVideos = catchAsync(async (req: Request, res: Response) => {
 
   let query: any = { isScheduled: true, isActive: true };
 
-  if (status === 'upcoming') {
+  if (status === "upcoming") {
     // Videos that will become visible in the future
     query.visibleFrom = { $gt: now };
-  } else if (status === 'expiring') {
+  } else if (status === "expiring") {
     // Videos expiring soon
-    const futureDate = new Date(now.getTime() + Number(daysAhead) * 24 * 60 * 60 * 1000);
+    const futureDate = new Date(
+      now.getTime() + Number(daysAhead) * 24 * 60 * 60 * 1000,
+    );
     query.visibleUntil = { $gte: now, $lte: futureDate };
-  } else if (status === 'expired') {
+  } else if (status === "expired") {
     // Already expired videos
     query.visibleUntil = { $lt: now };
   }
 
   const videos = await WatchVideo.find(query)
-    .select('title thumbnailUrl visibleFrom visibleUntil autoDeleteOnExpiry status createdAt')
+    .select(
+      "title thumbnailUrl visibleFrom visibleUntil autoDeleteOnExpiry status createdAt homeSection homeSectionTitle PopularGenres PopularLanguages sectionType order homeBanner",
+    )
+    .populate(HOME_POPULATE)
     .sort({ visibleUntil: 1 });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Scheduled videos retrieved',
+    message: "Scheduled videos retrieved",
     data: videos,
   });
 });
 
 // Manually process expired videos
-const processExpiredVideosManually = catchAsync(async (req: Request, res: Response) => {
-  const result = await videoExpiryScheduler.processExpiredContent();
+const processExpiredVideosManually = catchAsync(
+  async (req: Request, res: Response) => {
+    const result = await videoExpiryScheduler.processExpiredContent();
 
-  return sendResponse(res, {
-    statusCode: httpStatus.OK,
-    success: true,
-    message: 'Expired videos processed',
-    data: result,
-  });
-});
+    return sendResponse(res, {
+      statusCode: httpStatus.OK,
+      success: true,
+      message: "Expired videos processed",
+      data: result,
+    });
+  },
+);
 
 // Get upcoming expiring videos for dashboard
-const getUpcomingExpiringVideos = catchAsync(async (req: Request, res: Response) => {
-  const { daysAhead = 7 } = req.query;
+const getUpcomingExpiringVideos = catchAsync(
+  async (req: Request, res: Response) => {
+    const { daysAhead = 7 } = req.query;
 
-  const videos = await videoExpiryScheduler.getUpcomingExpiringContent(Number(daysAhead));
+    const videos = await videoExpiryScheduler.getUpcomingExpiringContent(
+      Number(daysAhead),
+    );
 
-  return sendResponse(res, {
-    statusCode: httpStatus.OK,
-    success: true,
-    message: 'Upcoming expiring videos retrieved',
-    data: videos,
-  });
-});
+    return sendResponse(res, {
+      statusCode: httpStatus.OK,
+      success: true,
+      message: "Upcoming expiring videos retrieved",
+      data: videos,
+    });
+  },
+);
 
 export const WatchVideoController = {
   // Channel
@@ -1789,8 +2059,9 @@ export const WatchVideoController = {
   toggleNotification,
   checkSubscription,
   getUserSubscriptions,
-  
+
   // Watch Videos
+  getWatchVideoFormOptions,
   createWatchVideo,
   getAllWatchVideos,
   getWatchVideoById,
@@ -1800,42 +2071,42 @@ export const WatchVideoController = {
   getTrendingVideos,
   getVideosByChannel,
   getRecommendedVideos,
-  
+
   // Episodes & Seasons
   addEpisode,
   addSeason,
-  
+
   // Categories
   createCategory,
   getAllCategories,
   updateCategory,
   deleteCategory,
-  
+
   // Reviews
   addReview,
   getVideoReviews,
-  
+
   // Likes
   toggleLike,
   checkLikeStatus,
-  
+
   // Watch History
   updateWatchProgress,
   getWatchHistory,
   getContinueWatching,
-  
+
   // Purchases
   getUserPurchases,
   checkVideoAccess,
-  
+
   // Deep Link Redirect
   handleDeepLinkRedirect,
-  
+
   // Video Expiry Management (Admin)
   getScheduledVideos,
   processExpiredVideosManually,
   getUpcomingExpiringVideos,
-  
+
   // Secure Video Streaming
   getSecureVideoStream,
   verifyStreamAccess,

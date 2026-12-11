@@ -1,52 +1,49 @@
-import mongoose, { Schema } from 'mongoose';
-import { IBanner, BannerType, BannerPlatform } from './banner.interface';
+import mongoose, { Schema } from "mongoose";
+import { IBanner } from "./banner.interface";
 
-const BannerSchema: Schema = new Schema(
+const requiredString = { type: String, required: true, trim: true };
+
+const BannerSchema = new Schema<IBanner>(
   {
-    title: { 
-      type: String, 
-      required: true,
-      trim: true
-    },
-    image: { 
-      type: String, 
-      required: true 
-    },
+    movieNameImg: requiredString,
+    movieName: requiredString,
+    MovieBanner: requiredString,
+    duration: requiredString,
+    releaseYr: requiredString,
+    Language: requiredString,
+    certidied: requiredString,
+    shortDesc: requiredString,
+    tags: requiredString,
     bannerType: {
       type: String,
-      enum: ['home', 'film_mart', 'events', 'watch_movies'] as BannerType[],
+      enum: ["home", "film_mart", "events", "watch_movies"],
       required: true,
-      default: 'home'
+      default: "home",
     },
     platform: {
       type: String,
-      enum: ['web', 'mobile', 'both'] as BannerPlatform[],
+      enum: ["web", "mobile", "both"],
       required: true,
-      default: 'both'
+      default: "both",
     },
-    isActive: {
-      type: Boolean,
-      default: true
-    },
-    order: {
-      type: Number,
-      default: 0
-    },
-    isDeleted: { 
-      type: Boolean, 
-      default: false 
+    isActive: { type: Boolean, default: true },
+    order: { type: Number, default: 0 },
+    isDeleted: { type: Boolean, default: false },
+  },
+  {
+    timestamps: true,
+    toJSON: {
+      transform: function (_doc, ret: any) {
+        ret.createdAt = new Date(ret.createdAt).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        });
+        ret.updatedAt = new Date(ret.updatedAt).toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+        });
+        return ret;
+      },
     },
   },
-  
-  { 
-    timestamps: true,
-    toJSON: { 
-      transform: function(doc, ret:any) {
-        ret.createdAt = new Date(ret.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-        ret.updatedAt = new Date(ret.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-      }
-    }
-  }
 );
 
-export const Banner = mongoose.model<IBanner>('Banner', BannerSchema);
+export const Banner = mongoose.model<IBanner>("Banner", BannerSchema);

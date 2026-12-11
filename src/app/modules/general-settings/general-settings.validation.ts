@@ -1,19 +1,30 @@
-import { z } from 'zod';
+import { z } from "zod";
 
-// Helper for optional URL that also allows empty string
-const optionalUrl = z.string().optional().refine(
-  (val) => !val || val === '' || /^https?:\/\/.+/.test(val),
-  { message: 'Invalid URL' }
-);
+// Optional http(s) URL; an empty string is allowed so a value can be cleared
+const optionalUrl = z
+  .string()
+  .trim()
+  .refine((val) => val === "" || /^https?:\/\/\S+$/.test(val), {
+    message: "Invalid URL",
+  })
+  .optional();
 
 export const generalSettingsValidation = z.object({
-  number: z.string().optional(),
-  email: z.union([z.string().email('Invalid email'), z.literal('')]).optional(),
+  number: z.string().trim().optional(),
+  email: z
+    .union([z.string().trim().email("Invalid email"), z.literal("")])
+    .optional(),
   facebook: optionalUrl,
   instagram: optionalUrl,
   linkedin: optionalUrl,
   twitter: optionalUrl,
   youtube: optionalUrl,
-  // Note: favicon and logo are handled separately via file upload
-  // They are not validated here as they come from Cloudinary after upload
+  address: z.string().trim().optional(),
+  footercopyright: z.string().trim().optional(),
+  googlePlayUrl: optionalUrl,
+  applePlayUrl: optionalUrl,
+  // logo, favicon, googlePlayImg and applePlayImg come from file uploads (Cloudinary),
+  // so they are not validated here
 });
+
+export type GeneralSettingsInput = z.infer<typeof generalSettingsValidation>;

@@ -35,34 +35,26 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Advertise = void 0;
 const mongoose_1 = __importStar(require("mongoose"));
+const formatIST = (d) => new Date(d).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 const AdvertiseSchema = new mongoose_1.Schema({
-    image: {
-        type: String,
-        required: true,
-        trim: true,
-    },
-    link: {
-        type: String,
-        trim: true,
-    },
-    status: {
-        type: String,
-        enum: ['active', 'inactive'],
-        default: 'active',
-    },
-    isDeleted: {
-        type: Boolean,
-        default: false,
-    },
+    title: { type: String, required: true, trim: true },
+    subtitle: { type: String, required: true, trim: true },
+    badge: { type: String, required: true, trim: true },
+    image: { type: String, required: true, trim: true },
+    btntext: { type: String, required: true, trim: true },
+    link: { type: String, trim: true },
+    status: { type: String, enum: ["active", "inactive"], default: "active" },
+    isDeleted: { type: Boolean, default: false },
 }, {
     timestamps: true,
     toJSON: {
         transform: function (doc, ret) {
             if (ret.createdAt)
-                ret.createdAt = new Date(ret.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+                ret.createdAt = formatIST(ret.createdAt);
             if (ret.updatedAt)
-                ret.updatedAt = new Date(ret.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+                ret.updatedAt = formatIST(ret.updatedAt);
+            return ret;
         },
     },
 });
-exports.Advertise = mongoose_1.default.model('Advertise', AdvertiseSchema);
+exports.Advertise = mongoose_1.default.model("Advertise", AdvertiseSchema);

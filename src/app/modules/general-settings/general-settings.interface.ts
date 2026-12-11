@@ -8,6 +8,12 @@ export interface IGeneralSettings {
   youtube?: string;
   favicon?: string;
   logo?: string;
+  address: string;
+  footercopyright: string;
+  googlePlayImg: string;
+  googlePlayUrl: string;
+  applePlayImg: string;
+  applePlayUrl: string;
   createdAt?: Date | string;
   updatedAt?: Date | string;
 }

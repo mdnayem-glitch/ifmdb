@@ -35,47 +35,44 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.Banner = void 0;
 const mongoose_1 = __importStar(require("mongoose"));
+const requiredString = { type: String, required: true, trim: true };
 const BannerSchema = new mongoose_1.Schema({
-    title: {
-        type: String,
-        required: true,
-        trim: true
-    },
-    image: {
-        type: String,
-        required: true
-    },
+    movieNameImg: requiredString,
+    movieName: requiredString,
+    MovieBanner: requiredString,
+    duration: requiredString,
+    releaseYr: requiredString,
+    Language: requiredString,
+    certidied: requiredString,
+    shortDesc: requiredString,
+    tags: requiredString,
     bannerType: {
         type: String,
-        enum: ['home', 'film_mart', 'events', 'watch_movies'],
+        enum: ["home", "film_mart", "events", "watch_movies"],
         required: true,
-        default: 'home'
+        default: "home",
     },
     platform: {
         type: String,
-        enum: ['web', 'mobile', 'both'],
+        enum: ["web", "mobile", "both"],
         required: true,
-        default: 'both'
+        default: "both",
     },
-    isActive: {
-        type: Boolean,
-        default: true
-    },
-    order: {
-        type: Number,
-        default: 0
-    },
-    isDeleted: {
-        type: Boolean,
-        default: false
-    },
+    isActive: { type: Boolean, default: true },
+    order: { type: Number, default: 0 },
+    isDeleted: { type: Boolean, default: false },
 }, {
     timestamps: true,
     toJSON: {
-        transform: function (doc, ret) {
-            ret.createdAt = new Date(ret.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-            ret.updatedAt = new Date(ret.updatedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
-        }
-    }
+        transform: function (_doc, ret) {
+            ret.createdAt = new Date(ret.createdAt).toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+            });
+            ret.updatedAt = new Date(ret.updatedAt).toLocaleString("en-IN", {
+                timeZone: "Asia/Kolkata",
+            });
+            return ret;
+        },
+    },
 });
-exports.Banner = mongoose_1.default.model('Banner', BannerSchema);
+exports.Banner = mongoose_1.default.model("Banner", BannerSchema);

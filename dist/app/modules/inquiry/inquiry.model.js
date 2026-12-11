@@ -36,40 +36,30 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.Inquiry = void 0;
 const mongoose_1 = __importStar(require("mongoose"));
 const InquirySchema = new mongoose_1.Schema({
+    // Kis movie ke liye inquiry hai (populate karne par poori movie info milti hai)
+    // NOTE: ref ka naam wahi hona chahiye jo Movie model mein mongoose.model('Movie', ...) diya hai
+    movie: { type: mongoose_1.Schema.Types.ObjectId, ref: "Movie", default: null },
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, trim: true },
     phone: { type: String, required: true, trim: true },
     purpose: { type: String, required: true, trim: true },
     message: { type: String, required: true, trim: true },
-    movieId: {
-        type: mongoose_1.default.Schema.Types.ObjectId,
-        ref: 'Movie',
-        default: null,
-        index: true,
-    },
-    movieTitle: { type: String, trim: true, default: '' },
-    vendorId: {
-        type: mongoose_1.default.Schema.Types.ObjectId,
-        ref: 'User',
-        default: null,
-        index: true,
-    },
     isDeleted: { type: Boolean, default: false },
 }, {
     timestamps: true,
     toJSON: {
         transform: function (doc, ret) {
-            if (ret.createdAt) {
-                ret.createdAt = new Date(ret.createdAt).toLocaleString('en-IN', {
-                    timeZone: 'Asia/Kolkata',
+            if (ret.createdAt)
+                ret.createdAt = new Date(ret.createdAt).toLocaleString("en-IN", {
+                    timeZone: "Asia/Kolkata",
                 });
-            }
-            if (ret.updatedAt) {
-                ret.updatedAt = new Date(ret.updatedAt).toLocaleString('en-IN', {
-                    timeZone: 'Asia/Kolkata',
+            if (ret.updatedAt)
+                ret.updatedAt = new Date(ret.updatedAt).toLocaleString("en-IN", {
+                    timeZone: "Asia/Kolkata",
                 });
-            }
+            return ret;
         },
     },
 });
-exports.Inquiry = mongoose_1.default.model('Inquiry', InquirySchema);
+InquirySchema.index({ movie: 1, isDeleted: 1, createdAt: -1 });
+exports.Inquiry = mongoose_1.default.model("Inquiry", InquirySchema);

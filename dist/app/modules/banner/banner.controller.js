@@ -14,80 +14,98 @@ const banner_model_1 = require("./banner.model");
 const banner_validation_1 = require("./banner.validation");
 const appError_1 = require("../../errors/appError");
 const cloudinary_1 = require("../../config/cloudinary");
-const createBanner = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b;
+const getFiles = (req) => {
+    var _a, _b, _c, _d;
+    const files = (req.files || {});
+    return {
+        movieNameImg: (_b = (_a = files.movieNameImg) === null || _a === void 0 ? void 0 : _a[0]) === null || _b === void 0 ? void 0 : _b.path,
+        MovieBanner: (_d = (_c = files.MovieBanner) === null || _c === void 0 ? void 0 : _c[0]) === null || _d === void 0 ? void 0 : _d.path,
+    };
+};
+// Gets the Cloudinary public_id (including folder) from the image URL
+const deleteImage = (url) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
+    const publicId = (_a = url === null || url === void 0 ? void 0 : url.match(/\/upload\/(?:v\d+\/)?(.+)\.[^./]+$/)) === null || _a === void 0 ? void 0 : _a[1];
+    if (!publicId)
+        return;
     try {
-        const { title, isActive, order, bannerType, platform } = req.body;
-        // If image is uploaded through multer middleware, req.file will be available
-        if (!req.file) {
-            next(new appError_1.appError("Banner image is required", 400));
+        yield cloudinary_1.cloudinary.uploader.destroy(publicId);
+    }
+    catch (err) {
+        console.error("Cloudinary delete failed:", err);
+    }
+});
+const deleteUploads = (req) => __awaiter(void 0, void 0, void 0, function* () {
+    yield Promise.all(Object.values(getFiles(req)).map(deleteImage));
+});
+const getBody = (req) => {
+    const b = req.body;
+    const data = {};
+    const keys = [
+        "movieName",
+        "duration",
+        "releaseYr",
+        "Language",
+        "certidied",
+        "shortDesc",
+        "tags",
+        "bannerType",
+        "platform",
+    ];
+    keys.forEach((key) => {
+        if (b[key] !== undefined)
+            data[key] = b[key];
+    });
+    if (b.isActive !== undefined)
+        data.isActive = b.isActive === "true" || b.isActive === true;
+    if (b.order !== undefined && b.order !== "")
+        data.order = Number(b.order);
+    return data;
+};
+const createBanner = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+    try {
+        const images = getFiles(req);
+        if (!images.movieNameImg || !images.MovieBanner) {
+            yield deleteUploads(req);
+            next(new appError_1.appError("Movie name image and movie banner are both required", 400));
             return;
         }
-        // Get the image URL from req.file
-        const image = req.file.path;
-        // Validate the input
-        const validatedData = banner_validation_1.bannerValidation.parse({
-            title,
-            image,
-            bannerType: bannerType || 'home',
-            platform: platform || 'both',
-            isActive: isActive === 'true' || isActive === true,
-            order: order ? parseInt(order) : undefined
-        });
-        // Create a new banner
-        const banner = new banner_model_1.Banner(validatedData);
-        yield banner.save();
-        res.status(201).json({
+        const validated = banner_validation_1.bannerValidation.parse(Object.assign(Object.assign({}, getBody(req)), images));
+        const banner = yield banner_model_1.Banner.create(validated);
+        res
+            .status(201)
+            .json({
             success: true,
             statusCode: 201,
             message: "Banner created successfully",
             data: banner,
         });
-        return;
     }
     catch (error) {
-        // If error is during image upload, delete the uploaded image if any
-        if ((_a = req.file) === null || _a === void 0 ? void 0 : _a.path) {
-            const publicId = (_b = req.file.path.split('/').pop()) === null || _b === void 0 ? void 0 : _b.split('.')[0];
-            if (publicId) {
-                yield cloudinary_1.cloudinary.uploader.destroy(`restaurant-banners/${publicId}`);
-            }
-        }
+        yield deleteUploads(req);
         next(error);
     }
 });
 exports.createBanner = createBanner;
 const getAllBanners = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        // Get only active banners if requested
         const { active, bannerType, platform } = req.query;
         const filter = { isDeleted: false };
-        if (active === 'true') {
+        if (active === "true")
             filter.isActive = true;
-        }
-        if (bannerType) {
+        if (bannerType)
             filter.bannerType = bannerType;
-        }
-        if (platform && platform !== 'all') {
-            filter.platform = { $in: [platform, 'both'] };
-        }
+        if (platform && platform !== "all")
+            filter.platform = { $in: [platform, "both"] };
         const banners = yield banner_model_1.Banner.find(filter).sort({ order: 1, createdAt: -1 });
-        if (banners.length === 0) {
-            res.json({
-                success: true,
-                statusCode: 200,
-                message: "No banners found",
-                data: [],
-            });
-            return;
-        }
         res.json({
             success: true,
             statusCode: 200,
-            message: "Banners retrieved successfully",
+            message: banners.length
+                ? "Banners retrieved successfully"
+                : "No banners found",
             data: banners,
         });
-        return;
     }
     catch (error) {
         next(error);
@@ -98,10 +116,11 @@ const getBannerById = (req, res, next) => __awaiter(void 0, void 0, void 0, func
     try {
         const banner = yield banner_model_1.Banner.findOne({
             _id: req.params.id,
-            isDeleted: false
+            isDeleted: false,
         });
         if (!banner) {
-            return next(new appError_1.appError("Banner not found", 404));
+            next(new appError_1.appError("Banner not found", 404));
+            return;
         }
         res.json({
             success: true,
@@ -109,7 +128,6 @@ const getBannerById = (req, res, next) => __awaiter(void 0, void 0, void 0, func
             message: "Banner retrieved successfully",
             data: banner,
         });
-        return;
     }
     catch (error) {
         next(error);
@@ -117,77 +135,43 @@ const getBannerById = (req, res, next) => __awaiter(void 0, void 0, void 0, func
 });
 exports.getBannerById = getBannerById;
 const updateBannerById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c;
     try {
-        const bannerId = req.params.id;
-        const { title, isActive, order, bannerType, platform } = req.body;
-        // Find the banner to update
         const banner = yield banner_model_1.Banner.findOne({
-            _id: bannerId,
-            isDeleted: false
+            _id: req.params.id,
+            isDeleted: false,
         });
         if (!banner) {
+            yield deleteUploads(req);
             next(new appError_1.appError("Banner not found", 404));
             return;
         }
-        // Prepare update data
-        const updateData = {};
-        if (title !== undefined) {
-            updateData.title = title;
-        }
-        if (isActive !== undefined) {
-            updateData.isActive = isActive === 'true' || isActive === true;
-        }
-        if (order !== undefined) {
-            updateData.order = parseInt(order);
-        }
-        if (bannerType !== undefined) {
-            updateData.bannerType = bannerType;
-        }
-        if (platform !== undefined) {
-            updateData.platform = platform;
-        }
-        // If there's a new image
-        if (req.file) {
-            updateData.image = req.file.path;
-            // Delete the old image from cloudinary if it exists
-            if (banner.image) {
-                const publicId = (_a = banner.image.split('/').pop()) === null || _a === void 0 ? void 0 : _a.split('.')[0];
-                if (publicId) {
-                    yield cloudinary_1.cloudinary.uploader.destroy(`restaurant-banners/${publicId}`);
-                }
-            }
-        }
-        // Validate the update data
-        if (Object.keys(updateData).length > 0) {
-            const validatedData = banner_validation_1.bannerUpdateValidation.parse(updateData);
-            // Update the banner
-            const updatedBanner = yield banner_model_1.Banner.findByIdAndUpdate(bannerId, validatedData, { new: true });
-            res.json({
-                success: true,
-                statusCode: 200,
-                message: "Banner updated successfully",
-                data: updatedBanner,
-            });
-            return;
-        }
-        // If no updates provided
+        const images = getFiles(req);
+        const data = getBody(req);
+        if (images.movieNameImg)
+            data.movieNameImg = images.movieNameImg;
+        if (images.MovieBanner)
+            data.MovieBanner = images.MovieBanner;
+        const validated = banner_validation_1.bannerUpdateValidation.parse(data);
+        const oldNameImg = banner.movieNameImg;
+        const oldBanner = banner.MovieBanner;
+        const updated = yield banner_model_1.Banner.findByIdAndUpdate(banner._id, validated, {
+            new: true,
+            runValidators: true,
+        });
+        // Delete old images only after the update succeeds
+        if (images.movieNameImg)
+            yield deleteImage(oldNameImg);
+        if (images.MovieBanner)
+            yield deleteImage(oldBanner);
         res.json({
             success: true,
             statusCode: 200,
-            message: "No changes to update",
-            data: banner,
+            message: "Banner updated successfully",
+            data: updated,
         });
-        return;
     }
     catch (error) {
-        // If error occurs and image was uploaded, delete it
-        if ((_b = req.file) === null || _b === void 0 ? void 0 : _b.path) {
-            const publicId = (_c = req.file.path.split('/').pop()) === null || _c === void 0 ? void 0 : _c.split('.')[0];
-            if (publicId) {
-                yield cloudinary_1.cloudinary.uploader.destroy(`restaurant-banners/${publicId}`);
-            }
-        }
+        yield deleteUploads(req);
         next(error);
     }
 });
@@ -205,7 +189,6 @@ const deleteBannerById = (req, res, next) => __awaiter(void 0, void 0, void 0, f
             message: "Banner deleted successfully",
             data: banner,
         });
-        return;
     }
     catch (error) {
         next(error);

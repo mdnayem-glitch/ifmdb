@@ -1,27 +1,37 @@
-import { Request, Response, NextFunction } from 'express';
-import { Advertise } from './advertise.model';
-import { advertiseCreateValidation, advertiseUpdateValidation } from './advertise.validation';
-import { appError } from '../../errors/appError';
+import { Request, Response, NextFunction } from "express";
+import { Advertise } from "./advertise.model";
+import {
+  advertiseCreateValidation,
+  advertiseUpdateValidation,
+} from "./advertise.validation";
+import { appError } from "../../errors/appError";
 
-export const createAdvertise = async (req: Request, res: Response, next: NextFunction) => {
+export const createAdvertise = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
   try {
-    // require image uploaded via multer
-    if (!req.file) {
-      return next(new appError('Image is required', 400));
-    }
+    if (!req.file) return next(new appError("Image is required", 400));
 
-    const image = req.file.path; // cloudinary middleware should set this
-    const status = (req.body.status as 'active' | 'inactive') || 'active';
-    const link = req.body.link as string | undefined;
+    const { title, subtitle, badge, btntext, status, link } = req.body;
 
-    const validated = advertiseCreateValidation.parse({ image, status, link });
+    const validated = advertiseCreateValidation.parse({
+      title,
+      subtitle,
+      badge,
+      btntext,
+      image: req.file.path, // set by the cloudinary middleware
+      status: status || undefined,
+      link: link || undefined,
+    });
 
     const ad = await Advertise.create(validated);
 
     res.status(201).json({
       success: true,
       statusCode: 201,
-      message: 'Advertisement created successfully',
+      message: "Advertisement created successfully",
       data: ad,
     });
   } catch (error) {
@@ -29,13 +39,19 @@ export const createAdvertise = async (req: Request, res: Response, next: NextFun
   }
 };
 
-export const getAllAdvertisements = async (req: Request, res: Response, next: NextFunction) => {
+export const getAllAdvertisements = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
   try {
-    const ads = await Advertise.find({ isDeleted: false }).sort({ createdAt: -1 });
+    const ads = await Advertise.find({ isDeleted: false }).sort({
+      createdAt: -1,
+    });
     res.json({
       success: true,
       statusCode: 200,
-      message: 'Advertisements retrieved successfully',
+      message: "Advertisements retrieved successfully",
       data: ads,
     });
   } catch (error) {
@@ -43,15 +59,22 @@ export const getAllAdvertisements = async (req: Request, res: Response, next: Ne
   }
 };
 
-export const getAdvertiseById = async (req: Request, res: Response, next: NextFunction) => {
+export const getAdvertiseById = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
   try {
-    const ad = await Advertise.findOne({ _id: req.params.id, isDeleted: false });
-    if (!ad) return next(new appError('Advertisement not found', 404));
+    const ad = await Advertise.findOne({
+      _id: req.params.id,
+      isDeleted: false,
+    });
+    if (!ad) return next(new appError("Advertisement not found", 404));
 
     res.json({
       success: true,
       statusCode: 200,
-      message: 'Advertisement retrieved successfully',
+      message: "Advertisement retrieved successfully",
       data: ad,
     });
   } catch (error) {
@@ -59,34 +82,55 @@ export const getAdvertiseById = async (req: Request, res: Response, next: NextFu
   }
 };
 
-export const updateAdvertiseById = async (req: Request, res: Response, next: NextFunction) => {
+export const updateAdvertiseById = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
   try {
-    const ad = await Advertise.findOne({ _id: req.params.id, isDeleted: false });
-    if (!ad) return next(new appError('Advertisement not found', 404));
+    const ad = await Advertise.findOne({
+      _id: req.params.id,
+      isDeleted: false,
+    });
+    if (!ad) return next(new appError("Advertisement not found", 404));
 
-    const updateData: { image?: string; status?: 'active' | 'inactive'; link?: string } = {};
+    const { title, subtitle, badge, btntext, status, link } = req.body;
+    const clearLink = link === ""; // empty string removes the link
 
-    if (req.file) updateData.image = req.file.path;
-    if (req.body.status) updateData.status = req.body.status as 'active' | 'inactive';
-    if (req.body.link) updateData.link = req.body.link as string;
+    const validated = advertiseUpdateValidation.parse({
+      title,
+      subtitle,
+      badge,
+      btntext,
+      status: status || undefined,
+      image: req.file?.path,
+      link: clearLink ? undefined : link,
+    });
 
-    if (Object.keys(updateData).length === 0) {
+    // drop undefined fields so they don't overwrite existing values
+    const update: Record<string, any> = Object.fromEntries(
+      Object.entries(validated).filter(([, v]) => v !== undefined),
+    );
+    if (clearLink) update.$unset = { link: 1 };
+
+    if (Object.keys(update).length === 0) {
       return res.json({
         success: true,
         statusCode: 200,
-        message: 'No changes to update',
+        message: "No changes to update",
         data: ad,
       });
     }
 
-    const validated = advertiseUpdateValidation.parse(updateData);
-
-    const updated = await Advertise.findByIdAndUpdate(req.params.id, validated, { new: true });
+    const updated = await Advertise.findByIdAndUpdate(req.params.id, update, {
+      new: true,
+      runValidators: true,
+    });
 
     res.json({
       success: true,
       statusCode: 200,
-      message: 'Advertisement updated successfully',
+      message: "Advertisement updated successfully",
       data: updated,
     });
   } catch (error) {
@@ -94,19 +138,23 @@ export const updateAdvertiseById = async (req: Request, res: Response, next: Nex
   }
 };
 
-export const deleteAdvertiseById = async (req: Request, res: Response, next: NextFunction) => {
+export const deleteAdvertiseById = async (
+  req: Request,
+  res: Response,
+  next: NextFunction,
+) => {
   try {
     const ad = await Advertise.findOneAndUpdate(
       { _id: req.params.id, isDeleted: false },
       { isDeleted: true },
-      { new: true }
+      { new: true },
     );
-    if (!ad) return next(new appError('Advertisement not found', 404));
+    if (!ad) return next(new appError("Advertisement not found", 404));
 
     res.json({
       success: true,
       statusCode: 200,
-      message: 'Advertisement deleted successfully',
+      message: "Advertisement deleted successfully",
       data: ad,
     });
   } catch (error) {

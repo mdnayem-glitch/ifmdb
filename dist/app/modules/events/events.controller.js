@@ -18,49 +18,82 @@ const events_model_1 = __importDefault(require("./events.model"));
 const catchAsync_1 = require("../../utils/catchAsync");
 const sendResponse_1 = require("../../utils/sendResponse");
 const vendor_block_util_1 = require("../vendor/vendor-block.util");
-const event_booking_model_1 = require("./event-booking.model");
-const event_booking_controller_1 = require("./event-booking.controller");
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+// Pagination values from query
+const getPagination = (req) => {
+    const { page = 1, limit = 10 } = req.query;
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
+    const skip = (pageNum - 1) * limitNum;
+    return { pageNum, limitNum, skip };
+};
+// Visibility schedule filter (time-limited events)
+const buildVisibilityFilter = (now) => ({
+    $or: [
+        { isScheduled: { $ne: true } },
+        {
+            isScheduled: true,
+            $and: [
+                { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
+                { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] },
+            ],
+        },
+    ],
+});
+// Public filter: active + upcoming/ongoing + visible + not owned by blocked vendors.
+// `extra` can override any key (for example `status`).
+const buildPublicFilter = (...args_1) => __awaiter(void 0, [...args_1], void 0, function* (extra = {}) {
+    const now = new Date();
+    const filter = Object.assign(Object.assign({ isActive: true, status: { $in: ["upcoming", "ongoing"] } }, buildVisibilityFilter(now)), extra);
+    // Hide events owned by blocked vendors (vendorId null = admin-created, preserved by $nin)
+    const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
+    if (blockedVendorIds.length > 0)
+        filter.vendorId = { $nin: blockedVendorIds };
+    return filter;
+});
+// Home page fields: "" from a dropdown means "nothing selected" -> null
+const normalizeHomeFields = (data) => {
+    if (data.homeSection === "")
+        data.homeSection = null;
+    if (data.homeSectionTitle === "")
+        data.homeSectionTitle = null;
+    return data;
+};
+// ---------------------------------------------------------------------------
+// Controllers
+// ---------------------------------------------------------------------------
 // Create a new event
 const createEvent = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
-    const eventData = Object.assign({}, req.body);
+    const eventData = normalizeHomeFields(Object.assign({}, req.body));
     // If user is a vendor, add vendorId to the event
-    if (user && user.role === 'vendor') {
+    if (user && user.role === "vendor") {
         eventData.vendorId = user._id;
     }
     const newEvent = yield events_model_1.default.create(eventData);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
-        message: 'Event created successfully',
-        data: newEvent
+        message: "Event created successfully",
+        data: newEvent,
     });
 }));
 // Get all events with filtering, searching, and pagination
 const getAllEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
-    const { page = 1, limit = 10, search, eventType, category, categoryId, eventLanguage, city, status, startDate, endDate, minPrice, maxPrice, homeSection, sortBy = 'startDate', sortOrder = 'asc' } = req.query;
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
+    const { search, eventType, category, categoryId, eventLanguage, city, status, startDate, endDate, minPrice, maxPrice, homeSection, homeSectionTitle, sectionType, homeBanner, vendorOnly, sortBy = "startDate", sortOrder = "asc", } = req.query;
+    const { pageNum, limitNum, skip } = getPagination(req);
     // Build filter query
     const filter = {};
-    const isAdminOrVendor = user && (user.role === 'admin' || user.role === 'vendor');
+    const andConditions = [];
+    const isAdminOrVendor = user && (user.role === "admin" || user.role === "vendor");
     if (!isAdminOrVendor) {
         // Public: only show active events
         filter.isActive = true;
         // Visibility schedule filter
-        const now = new Date();
-        filter.$or = [
-            { isScheduled: { $ne: true } },
-            {
-                isScheduled: true,
-                $and: [
-                    { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
-        ];
+        andConditions.push(buildVisibilityFilter(new Date()));
         // Hide events owned by blocked vendors (admin can block a vendor account).
         // vendorId is null for admin-created events, which $nin preserves.
         const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
@@ -68,19 +101,24 @@ const getAllEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
             filter.vendorId = { $nin: blockedVendorIds };
         }
     }
-    // Vendor always sees only their own events (active or inactive)
+    // Vendor sees only their own events (active or inactive) when vendorOnly=true
     // Admin sees all events without any vendor restriction
-    const { vendorOnly } = req.query;
-    if (user && user.role === 'vendor' && vendorOnly === 'true') {
+    if (user && user.role === "vendor" && vendorOnly === "true") {
         filter.vendorId = user._id;
     }
+    // Search goes in $and so it does not overwrite the visibility $or
     if (search) {
-        filter.$or = [
-            { title: { $regex: search, $options: 'i' } },
-            { description: { $regex: search, $options: 'i' } },
-            { tags: { $in: [new RegExp(search, 'i')] } }
-        ];
+        andConditions.push({
+            $or: [
+                { title: { $regex: search, $options: "i" } },
+                { description: { $regex: search, $options: "i" } },
+                { shortDesc: { $regex: search, $options: "i" } },
+                { tags: { $in: [new RegExp(search, "i")] } },
+            ],
+        });
     }
+    if (andConditions.length > 0)
+        filter.$and = andConditions;
     if (eventType)
         filter.eventType = eventType;
     if (category)
@@ -88,13 +126,20 @@ const getAllEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
     if (categoryId)
         filter.categoryId = categoryId;
     if (eventLanguage)
-        filter.eventLanguage = { $regex: eventLanguage, $options: 'i' };
+        filter.eventLanguage = { $regex: eventLanguage, $options: "i" };
     if (city)
-        filter['location.city'] = { $regex: city, $options: 'i' };
+        filter["location.city"] = { $regex: city, $options: "i" };
     if (status)
         filter.status = status;
+    // Home page filters
     if (homeSection)
         filter.homeSection = homeSection;
+    if (homeSectionTitle)
+        filter.homeSectionTitle = homeSectionTitle;
+    if (sectionType)
+        filter.sectionType = sectionType;
+    if (homeBanner !== undefined)
+        filter.homeBanner = homeBanner === "true";
     // Date range filter
     if (startDate || endDate) {
         filter.startDate = {};
@@ -111,9 +156,11 @@ const getAllEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
         if (maxPrice)
             filter.ticketPrice.$lte = parseFloat(maxPrice);
     }
-    // Sort options
+    // Sort options (when sorting by order, use startDate as tie-breaker)
     const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
+    sortOptions[sortBy] = sortOrder === "desc" ? -1 : 1;
+    if (sortBy === "order")
+        sortOptions.startDate = 1;
     const events = yield events_model_1.default.find(filter)
         .sort(sortOptions)
         .skip(skip)
@@ -123,14 +170,14 @@ const getAllEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Events retrieved successfully',
+        message: "Events retrieved successfully",
         data: events,
         meta: {
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages: Math.ceil(total / limitNum)
-        }
+            totalPages: Math.ceil(total / limitNum),
+        },
     });
 }));
 // Get single event by ID
@@ -138,17 +185,16 @@ const getEventById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
     const user = req.user;
     const { id } = req.params;
     const event = yield events_model_1.default.findById(id);
-    const isAdminOrVendorById = user && (user.role === 'admin' || user.role === 'vendor');
-    if (!event || (!isAdminOrVendorById && !event.isActive)) {
+    const isAdminOrVendor = user && (user.role === "admin" || user.role === "vendor");
+    if (!event || (!isAdminOrVendor && !event.isActive)) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Event not found',
-            data: null
+            message: "Event not found",
+            data: null,
         });
     }
     // Check visibility schedule for public access
-    const isAdminOrVendor = user && (user.role === 'admin' || user.role === 'vendor');
     if (!isAdminOrVendor && event.isScheduled) {
         const now = new Date();
         if (event.visibleFrom && now < event.visibleFrom) {
@@ -156,108 +202,81 @@ const getEventById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
                 statusCode: http_status_1.default.FORBIDDEN,
                 success: false,
                 message: `This event will be visible from ${event.visibleFrom.toLocaleString()}`,
-                data: { visibleFrom: event.visibleFrom }
+                data: { visibleFrom: event.visibleFrom },
             });
         }
         if (event.visibleUntil && now > event.visibleUntil) {
             return (0, sendResponse_1.sendResponse)(res, {
                 statusCode: http_status_1.default.GONE,
                 success: false,
-                message: 'This event is no longer available',
-                data: { expiredAt: event.visibleUntil }
+                message: "This event is no longer available",
+                data: { expiredAt: event.visibleUntil },
             });
         }
     }
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Event retrieved successfully',
-        data: event
+        message: "Event retrieved successfully",
+        data: event,
     });
 }));
 // Update event
 const updateEvent = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    const updateData = Object.assign({}, req.body);
+    const updateData = normalizeHomeFields(Object.assign({}, req.body));
     // Protect critical media fields from being wiped with empty/null values
-    const mediaFields = ['videoUrl', 'cloudflareVideoUid', 'posterImage'];
+    const mediaFields = ["videoUrl", "cloudflareVideoUid", "posterImage"];
     for (const field of mediaFields) {
-        if (updateData[field] === null || updateData[field] === undefined || updateData[field] === '') {
+        if (updateData[field] === null ||
+            updateData[field] === undefined ||
+            updateData[field] === "") {
             delete updateData[field];
         }
     }
-    const updatedEvent = yield events_model_1.default.findByIdAndUpdate(id, updateData, { new: true, runValidators: true });
+    const updatedEvent = yield events_model_1.default.findByIdAndUpdate(id, updateData, {
+        new: true,
+        runValidators: true,
+    });
     if (!updatedEvent) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Event not found',
-            data: null
+            message: "Event not found",
+            data: null,
         });
     }
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Event updated successfully',
-        data: updatedEvent
+        message: "Event updated successfully",
+        data: updatedEvent,
     });
 }));
 // Delete event (hard delete)
 const deleteEvent = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    // Snapshot event title/vendor/metadata onto existing bookings before deleting the Event document
-    const existingEvent = yield events_model_1.default.findById(id).lean();
-    if (!existingEvent) {
-        return (0, sendResponse_1.sendResponse)(res, {
-            statusCode: http_status_1.default.NOT_FOUND,
-            success: false,
-            message: 'Event not found',
-            data: null
-        });
-    }
-    const snapshot = (0, event_booking_controller_1.buildEventBookingSnapshot)(existingEvent);
-    yield event_booking_model_1.EventBooking.updateMany({ eventId: existingEvent._id }, { $set: snapshot });
     const deletedEvent = yield events_model_1.default.findByIdAndDelete(id);
     if (!deletedEvent) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Event not found',
-            data: null
+            message: "Event not found",
+            data: null,
         });
     }
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Event deleted successfully',
-        data: deletedEvent
+        message: "Event deleted successfully",
+        data: deletedEvent,
     });
 }));
 // Get events by type
 const getEventsByType = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { type } = req.params;
-    const { page = 1, limit = 10 } = req.query;
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
-    const now = new Date();
-    const visibilityFilter = {
-        $or: [
-            { isScheduled: { $ne: true } },
-            {
-                isScheduled: true,
-                $and: [
-                    { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
-        ]
-    };
-    const filter = Object.assign({ eventType: type, isActive: true, status: { $in: ['upcoming', 'ongoing'] } }, visibilityFilter);
-    // Hide events owned by blocked vendors
-    const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
-    if (blockedVendorIds.length > 0)
-        filter.vendorId = { $nin: blockedVendorIds };
+    const { pageNum, limitNum, skip } = getPagination(req);
+    const filter = yield buildPublicFilter({ eventType: type });
     const events = yield events_model_1.default.find(filter)
         .sort({ startDate: 1 })
         .skip(skip)
@@ -273,34 +292,17 @@ const getEventsByType = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages: Math.ceil(total / limitNum)
-        }
+            totalPages: Math.ceil(total / limitNum),
+        },
     });
 }));
 // Get upcoming events
 const getUpcomingEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const { page = 1, limit = 10 } = req.query;
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
-    const now = new Date();
-    const visibilityFilter = {
-        $or: [
-            { isScheduled: { $ne: true } },
-            {
-                isScheduled: true,
-                $and: [
-                    { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
-        ]
-    };
-    const filter = Object.assign({ startDate: { $gte: now }, status: 'upcoming', isActive: true }, visibilityFilter);
-    // Hide events owned by blocked vendors
-    const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
-    if (blockedVendorIds.length > 0)
-        filter.vendorId = { $nin: blockedVendorIds };
+    const { pageNum, limitNum, skip } = getPagination(req);
+    const filter = yield buildPublicFilter({
+        startDate: { $gte: new Date() },
+        status: "upcoming",
+    });
     const events = yield events_model_1.default.find(filter)
         .sort({ startDate: 1 })
         .skip(skip)
@@ -310,41 +312,23 @@ const getUpcomingEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Upcoming events retrieved successfully',
+        message: "Upcoming events retrieved successfully",
         data: events,
         meta: {
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages: Math.ceil(total / limitNum)
-        }
+            totalPages: Math.ceil(total / limitNum),
+        },
     });
 }));
 // Get events by location/city
 const getEventsByLocation = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { city } = req.params;
-    const { page = 1, limit = 10 } = req.query;
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
-    const now = new Date();
-    const visibilityFilter = {
-        $or: [
-            { isScheduled: { $ne: true } },
-            {
-                isScheduled: true,
-                $and: [
-                    { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
-        ]
-    };
-    const filter = Object.assign({ 'location.city': { $regex: city, $options: 'i' }, isActive: true, status: { $in: ['upcoming', 'ongoing'] } }, visibilityFilter);
-    // Hide events owned by blocked vendors
-    const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
-    if (blockedVendorIds.length > 0)
-        filter.vendorId = { $nin: blockedVendorIds };
+    const { pageNum, limitNum, skip } = getPagination(req);
+    const filter = yield buildPublicFilter({
+        "location.city": { $regex: city, $options: "i" },
+    });
     const events = yield events_model_1.default.find(filter)
         .sort({ startDate: 1 })
         .skip(skip)
@@ -360,133 +344,79 @@ const getEventsByLocation = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages: Math.ceil(total / limitNum)
-        }
+            totalPages: Math.ceil(total / limitNum),
+        },
     });
 }));
 // Get best events this week (sorted by ticket sales)
 const getBestEventsThisWeek = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const { page = 1, limit = 10 } = req.query;
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
+    const { pageNum, limitNum, skip } = getPagination(req);
     const now = new Date();
-    const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay()));
+    const startOfWeek = new Date(now);
+    startOfWeek.setDate(now.getDate() - now.getDay());
     startOfWeek.setHours(0, 0, 0, 0);
     const endOfWeek = new Date(startOfWeek);
     endOfWeek.setDate(endOfWeek.getDate() + 7);
-    const visibilityFilter = {
-        $or: [
-            { isScheduled: { $ne: true } },
-            {
-                isScheduled: true,
-                $and: [
-                    { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
-        ]
-    };
-    const filter = Object.assign({ isActive: true, status: { $in: ['upcoming', 'ongoing'] }, startDate: { $gte: new Date(), $lte: endOfWeek } }, visibilityFilter);
-    // Hide events owned by blocked vendors
-    const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
-    if (blockedVendorIds.length > 0)
-        filter.vendorId = { $nin: blockedVendorIds };
+    const filter = yield buildPublicFilter({
+        startDate: { $gte: new Date(), $lte: endOfWeek },
+    });
     const events = yield events_model_1.default.find(filter)
         .sort({ totalTicketsSold: -1 })
         .skip(skip)
         .limit(limitNum)
-        .populate('categoryId', 'name image')
+        .populate("categoryId", "name image")
         .lean();
     const total = yield events_model_1.default.countDocuments(filter);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Best events this week retrieved successfully',
+        message: "Best events this week retrieved successfully",
         data: events,
         meta: {
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages: Math.ceil(total / limitNum)
-        }
+            totalPages: Math.ceil(total / limitNum),
+        },
     });
 }));
 // Get events by category ID
 const getEventsByCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { categoryId } = req.params;
-    const { page = 1, limit = 10 } = req.query;
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
-    const now = new Date();
-    const visibilityFilter = {
-        $or: [
-            { isScheduled: { $ne: true } },
-            {
-                isScheduled: true,
-                $and: [
-                    { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
-        ]
-    };
-    const filter = Object.assign({ categoryId, isActive: true, status: { $in: ['upcoming', 'ongoing'] } }, visibilityFilter);
-    // Hide events owned by blocked vendors
-    const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
-    if (blockedVendorIds.length > 0)
-        filter.vendorId = { $nin: blockedVendorIds };
+    const { pageNum, limitNum, skip } = getPagination(req);
+    const filter = yield buildPublicFilter({ categoryId });
     const events = yield events_model_1.default.find(filter)
         .sort({ startDate: 1 })
         .skip(skip)
         .limit(limitNum)
-        .populate('categoryId', 'name image')
+        .populate("categoryId", "name image")
         .lean();
     const total = yield events_model_1.default.countDocuments(filter);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Events by category retrieved successfully',
+        message: "Events by category retrieved successfully",
         data: events,
         meta: {
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages: Math.ceil(total / limitNum)
-        }
+            totalPages: Math.ceil(total / limitNum),
+        },
     });
 }));
 // Get events by language
 const getEventsByLanguage = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { eventLanguage } = req.params;
-    const { page = 1, limit = 10 } = req.query;
-    const pageNum = parseInt(page);
-    const limitNum = parseInt(limit);
-    const skip = (pageNum - 1) * limitNum;
-    const now = new Date();
-    const visibilityFilter = {
-        $or: [
-            { isScheduled: { $ne: true } },
-            {
-                isScheduled: true,
-                $and: [
-                    { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
-        ]
-    };
-    const filter = Object.assign({ eventLanguage: { $regex: eventLanguage, $options: 'i' }, isActive: true, status: { $in: ['upcoming', 'ongoing'] } }, visibilityFilter);
-    // Hide events owned by blocked vendors
-    const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
-    if (blockedVendorIds.length > 0)
-        filter.vendorId = { $nin: blockedVendorIds };
+    const { pageNum, limitNum, skip } = getPagination(req);
+    const filter = yield buildPublicFilter({
+        eventLanguage: { $regex: eventLanguage, $options: "i" },
+    });
     const events = yield events_model_1.default.find(filter)
         .sort({ startDate: 1 })
         .skip(skip)
         .limit(limitNum)
-        .populate('categoryId', 'name image')
+        .populate("categoryId", "name image")
         .lean();
     const total = yield events_model_1.default.countDocuments(filter);
     (0, sendResponse_1.sendResponse)(res, {
@@ -498,8 +428,62 @@ const getEventsByLanguage = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages: Math.ceil(total / limitNum)
-        }
+            totalPages: Math.ceil(total / limitNum),
+        },
+    });
+}));
+// Get home page banner events (homeBanner = true), ordered by `order`
+const getHomeBannerEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const { pageNum, limitNum, skip } = getPagination(req);
+    const filter = yield buildPublicFilter({ homeBanner: true });
+    const events = yield events_model_1.default.find(filter)
+        .sort({ order: 1, startDate: 1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean();
+    const total = yield events_model_1.default.countDocuments(filter);
+    (0, sendResponse_1.sendResponse)(res, {
+        statusCode: http_status_1.default.OK,
+        success: true,
+        message: "Home banner events retrieved successfully",
+        data: events,
+        meta: {
+            page: pageNum,
+            limit: limitNum,
+            total,
+            totalPages: Math.ceil(total / limitNum),
+        },
+    });
+}));
+// Get events of a home page section (optionally filtered by section title / card type),
+// ordered by `order`
+const getEventsByHomeSection = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const { sectionId } = req.params;
+    const { homeSectionTitle, sectionType } = req.query;
+    const { pageNum, limitNum, skip } = getPagination(req);
+    const extra = { homeSection: sectionId };
+    if (homeSectionTitle)
+        extra.homeSectionTitle = homeSectionTitle;
+    if (sectionType)
+        extra.sectionType = sectionType;
+    const filter = yield buildPublicFilter(extra);
+    const events = yield events_model_1.default.find(filter)
+        .sort({ order: 1, startDate: 1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean();
+    const total = yield events_model_1.default.countDocuments(filter);
+    (0, sendResponse_1.sendResponse)(res, {
+        statusCode: http_status_1.default.OK,
+        success: true,
+        message: "Home section events retrieved successfully",
+        data: events,
+        meta: {
+            page: pageNum,
+            limit: limitNum,
+            total,
+            totalPages: Math.ceil(total / limitNum),
+        },
     });
 }));
 exports.EventController = {
@@ -513,5 +497,7 @@ exports.EventController = {
     getEventsByLocation,
     getBestEventsThisWeek,
     getEventsByCategory,
-    getEventsByLanguage
+    getEventsByLanguage,
+    getHomeBannerEvents,
+    getEventsByHomeSection,
 };

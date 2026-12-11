@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.mediaFileUpload = exports.upload = exports.cloudinary = void 0;
+exports.upload = exports.cloudinary = void 0;
 const cloudinary_1 = require("cloudinary");
 Object.defineProperty(exports, "cloudinary", { enumerable: true, get: function () { return cloudinary_1.v2; } });
 const multer_storage_cloudinary_1 = require("multer-storage-cloudinary");
@@ -57,14 +57,3 @@ const storage = new multer_storage_cloudinary_1.CloudinaryStorage({
 // Initialize multer upload
 const upload = (0, multer_1.default)({ storage });
 exports.upload = upload;
-// Storage for raw/audio/subtitle files (no image crop transformations)
-const mediaFileStorage = new multer_storage_cloudinary_1.CloudinaryStorage({
-    cloudinary: cloudinary_1.v2,
-    params: {
-        folder: () => 'watch-video-tracks',
-        resource_type: 'auto',
-        allowed_formats: ['vtt', 'srt', 'txt', 'mp3', 'aac', 'm4a', 'wav', 'ogg', 'flac', 'mp4', 'webm'],
-    },
-});
-const mediaFileUpload = (0, multer_1.default)({ storage: mediaFileStorage });
-exports.mediaFileUpload = mediaFileUpload;

@@ -1,6 +1,12 @@
+export type AdvertiseStatus = "active" | "inactive";
+
 export interface IAdvertise {
+  title: string;
+  subtitle: string;
+  badge: string;
   image: string;
-  status: 'active' | 'inactive';
+  btntext: string;
+  status: AdvertiseStatus;
   link?: string;
   isDeleted?: boolean;
   createdAt?: Date | string;

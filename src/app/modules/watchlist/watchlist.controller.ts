@@ -1,12 +1,18 @@
-import { Request, Response } from 'express';
-import httpStatus from 'http-status';
-import { catchAsync } from '../../utils/catchAsync';
-import { sendResponse } from '../../utils/sendResponse';
-import { userInterface } from '../../middlewares/userInterface';
-import { Watchlist } from './watchlist.model';
-import { WatchVideo } from '../watch-videos/watch-videos.model';
-import Movie from '../movies/movies.model';
-import Event from '../events/events.model';
+import { Request, Response } from "express";
+import httpStatus from "http-status";
+import { isValidObjectId } from "mongoose";
+import { catchAsync } from "../../utils/catchAsync";
+import { sendResponse } from "../../utils/sendResponse";
+import { userInterface } from "../../middlewares/userInterface";
+import { Watchlist } from "./watchlist.model";
+import { WatchVideo } from "../watch-videos/watch-videos.model";
+import Movie from "../movies/movies.model";
+import Event from "../events/events.model";
+
+const ITEM_TYPES = ["watch-video", "movie", "event"];
+
+const isValidItem = (itemType: unknown, itemId: unknown) =>
+  ITEM_TYPES.includes(String(itemType)) && isValidObjectId(itemId);
 
 // Add item to watchlist
 const addToWatchlist = catchAsync(async (req: Request, res: Response) => {
@@ -17,7 +23,16 @@ const addToWatchlist = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Please login to add items to watchlist',
+      message: "Please login to add items to watchlist",
+      data: null,
+    });
+  }
+
+  if (!isValidItem(itemType, itemId)) {
+    return sendResponse(res, {
+      statusCode: httpStatus.BAD_REQUEST,
+      success: false,
+      message: "Invalid itemType or itemId",
       data: null,
     });
   }
@@ -26,25 +41,25 @@ const addToWatchlist = catchAsync(async (req: Request, res: Response) => {
   const existingItem = await Watchlist.findOne({
     userId: user._id,
     itemType,
-    itemId
+    itemId,
   });
 
   if (existingItem) {
     return sendResponse(res, {
       statusCode: httpStatus.BAD_REQUEST,
       success: false,
-      message: 'Item already in watchlist',
+      message: "Item already in watchlist",
       data: null,
     });
   }
 
   // Verify item exists
   let itemExists = false;
-  if (itemType === 'watch-video') {
+  if (itemType === "watch-video") {
     itemExists = !!(await WatchVideo.findById(itemId));
-  } else if (itemType === 'movie') {
+  } else if (itemType === "movie") {
     itemExists = !!(await Movie.findById(itemId));
-  } else if (itemType === 'event') {
+  } else if (itemType === "event") {
     itemExists = !!(await Event.findById(itemId));
   }
 
@@ -52,21 +67,22 @@ const addToWatchlist = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Item not found',
+      message: "Item not found",
       data: null,
     });
   }
 
-  const watchlistItem = await Watchlist.create({
-    userId: user._id,
-    itemType,
-    itemId
-  });
+  // upsert: double click par duplicate key error nahi aayega
+  const watchlistItem = await Watchlist.findOneAndUpdate(
+    { userId: user._id, itemType, itemId },
+    { $setOnInsert: { userId: user._id, itemType, itemId } },
+    { upsert: true, new: true },
+  );
 
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
-    message: 'Added to watchlist successfully',
+    message: "Added to watchlist successfully",
     data: watchlistItem,
   });
 });
@@ -80,7 +96,16 @@ const removeFromWatchlist = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
+      data: null,
+    });
+  }
+
+  if (!isValidItem(itemType, itemId)) {
+    return sendResponse(res, {
+      statusCode: httpStatus.BAD_REQUEST,
+      success: false,
+      message: "Invalid itemType or itemId",
       data: null,
     });
   }
@@ -88,14 +113,14 @@ const removeFromWatchlist = catchAsync(async (req: Request, res: Response) => {
   const result = await Watchlist.findOneAndDelete({
     userId: user._id,
     itemType,
-    itemId
+    itemId,
   });
 
   if (!result) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
       success: false,
-      message: 'Item not found in watchlist',
+      message: "Item not found in watchlist",
       data: null,
     });
   }
@@ -103,7 +128,7 @@ const removeFromWatchlist = catchAsync(async (req: Request, res: Response) => {
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Removed from watchlist successfully',
+    message: "Removed from watchlist successfully",
     data: null,
   });
 });
@@ -111,27 +136,39 @@ const removeFromWatchlist = catchAsync(async (req: Request, res: Response) => {
 // Check if item is in watchlist
 const checkWatchlistStatus = catchAsync(async (req: Request, res: Response) => {
   const user = (req as userInterface).user;
-  const { itemType, itemId } = req.params;
+  const { itemType, itemId } = req.params as {
+    itemType: "watch-video" | "movie" | "event";
+    itemId: string;
+  };
 
   if (!user) {
     return sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,
-      message: 'Watchlist status retrieved',
+      message: "Watchlist status retrieved",
       data: { inWatchlist: false },
+    });
+  }
+
+  if (!isValidItem(itemType, itemId)) {
+    return sendResponse(res, {
+      statusCode: httpStatus.BAD_REQUEST,
+      success: false,
+      message: "Invalid itemType or itemId",
+      data: null,
     });
   }
 
   const item = await Watchlist.findOne({
     userId: user._id,
     itemType,
-    itemId
+    itemId,
   });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Watchlist status retrieved',
+    message: "Watchlist status retrieved",
     data: { inWatchlist: !!item },
   });
 });
@@ -139,13 +176,15 @@ const checkWatchlistStatus = catchAsync(async (req: Request, res: Response) => {
 // Get user's watchlist
 const getUserWatchlist = catchAsync(async (req: Request, res: Response) => {
   const user = (req as userInterface).user;
-  const { itemType, page = 1, limit = 20 } = req.query;
+  const { itemType } = req.query;
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
 
   if (!user) {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
@@ -155,56 +194,57 @@ const getUserWatchlist = catchAsync(async (req: Request, res: Response) => {
     query.itemType = itemType;
   }
 
-  const skip = (Number(page) - 1) * Number(limit);
+  const skip = (page - 1) * limit;
 
   const [items, total] = await Promise.all([
-    Watchlist.find(query)
-      .sort({ addedAt: -1 })
-      .skip(skip)
-      .limit(Number(limit)),
-    Watchlist.countDocuments(query)
+    Watchlist.find(query).sort({ addedAt: -1 }).skip(skip).limit(limit),
+    Watchlist.countDocuments(query),
   ]);
 
   // Populate items based on type
   const populatedItems = await Promise.all(
     items.map(async (item) => {
       let populatedItem = null;
-      
-      if (item.itemType === 'watch-video') {
+
+      if (item.itemType === "watch-video") {
         populatedItem = await WatchVideo.findById(item.itemId)
-          .select('title thumbnailUrl posterUrl duration videoType genres isFree channelId viewCount likeCount')
-          .populate('channelId', 'name logoUrl isVerified');
-      } else if (item.itemType === 'movie') {
-        populatedItem = await Movie.findById(item.itemId)
-          .select('title poster synopsis genre releaseDate rating');
-      } else if (item.itemType === 'event') {
-        populatedItem = await Event.findById(item.itemId)
-          .select('title posterImage bannerImage shortDescription eventDate location category');
+          .select(
+            "title thumbnailUrl posterUrl duration videoType genres isFree channelId viewCount likeCount",
+          )
+          .populate("channelId", "name logoUrl isVerified");
+      } else if (item.itemType === "movie") {
+        populatedItem = await Movie.findById(item.itemId).select(
+          "title posterUrl backdropUrl shortDesc description genres releaseDate rating uaCertification duration languages",
+        );
+      } else if (item.itemType === "event") {
+        populatedItem = await Event.findById(item.itemId).select(
+          "title posterImage bannerImage shortDescription eventDate location category",
+        );
       }
 
       return {
         _id: item._id,
         itemType: item.itemType,
         addedAt: item.addedAt,
-        item: populatedItem
+        item: populatedItem,
       };
-    })
+    }),
   );
 
   // Filter out items where the referenced item no longer exists
-  const validItems = populatedItems.filter(item => item.item !== null);
+  const validItems = populatedItems.filter((item) => item.item !== null);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Watchlist retrieved successfully',
+    message: "Watchlist retrieved successfully",
     data: validItems,
     meta: {
-      page: Number(page),
-      limit: Number(limit),
+      page,
+      limit,
       total,
-      totalPages: Math.ceil(total / Number(limit))
-    }
+      totalPages: Math.ceil(total / limit),
+    },
   });
 });
 
@@ -216,26 +256,26 @@ const getWatchlistCounts = catchAsync(async (req: Request, res: Response) => {
     return sendResponse(res, {
       statusCode: httpStatus.UNAUTHORIZED,
       success: false,
-      message: 'Unauthorized',
+      message: "Unauthorized",
       data: null,
     });
   }
 
   const [watchVideosCount, moviesCount, eventsCount] = await Promise.all([
-    Watchlist.countDocuments({ userId: user._id, itemType: 'watch-video' }),
-    Watchlist.countDocuments({ userId: user._id, itemType: 'movie' }),
-    Watchlist.countDocuments({ userId: user._id, itemType: 'event' })
+    Watchlist.countDocuments({ userId: user._id, itemType: "watch-video" }),
+    Watchlist.countDocuments({ userId: user._id, itemType: "movie" }),
+    Watchlist.countDocuments({ userId: user._id, itemType: "event" }),
   ]);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'Watchlist counts retrieved',
+    message: "Watchlist counts retrieved",
     data: {
       watchVideos: watchVideosCount,
       movies: moviesCount,
       events: eventsCount,
-      total: watchVideosCount + moviesCount + eventsCount
+      total: watchVideosCount + moviesCount + eventsCount,
     },
   });
 });
@@ -245,5 +285,5 @@ export const WatchlistController = {
   removeFromWatchlist,
   checkWatchlistStatus,
   getUserWatchlist,
-  getWatchlistCounts
+  getWatchlistCounts,
 };

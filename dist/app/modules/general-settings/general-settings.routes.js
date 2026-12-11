@@ -38,22 +38,38 @@ const router = express_1.default.Router();
  *                 data:
  *                   $ref: '#/components/schemas/GeneralSettings'
  */
-router.get('/', general_settings_controller_1.getGeneralSettings);
+router.get("/", general_settings_controller_1.getGeneralSettings);
 /**
  * @swagger
  * /v1/api/general-settings:
  *   put:
  *     summary: Update general settings
- *     description: Admin only. Provide any of the settings fields to update.
+ *     description: Admin only. Send any of the fields to update. Images are uploaded as files.
  *     tags: [General Settings]
  *     security:
  *       - bearerAuth: []
  *     requestBody:
  *       required: false
  *       content:
- *         application/json:
+ *         multipart/form-data:
  *           schema:
- *             $ref: '#/components/schemas/GeneralSettingsUpdate'
+ *             type: object
+ *             properties:
+ *               number: { type: string }
+ *               email: { type: string }
+ *               facebook: { type: string }
+ *               instagram: { type: string }
+ *               linkedin: { type: string }
+ *               twitter: { type: string }
+ *               youtube: { type: string }
+ *               address: { type: string }
+ *               footercopyright: { type: string }
+ *               googlePlayUrl: { type: string }
+ *               applePlayUrl: { type: string }
+ *               logo: { type: string, format: binary }
+ *               favicon: { type: string, format: binary }
+ *               googlePlayImg: { type: string, format: binary }
+ *               applePlayImg: { type: string, format: binary }
  *     responses:
  *       200:
  *         description: General settings updated successfully
@@ -71,8 +87,10 @@ router.get('/', general_settings_controller_1.getGeneralSettings);
  *                 data:
  *                   $ref: '#/components/schemas/GeneralSettings'
  */
-router.put('/', (0, authMiddleware_1.auth)('admin'), cloudinary_1.upload.fields([
-    { name: 'logo', maxCount: 1 },
-    { name: 'favicon', maxCount: 1 },
+router.put("/", (0, authMiddleware_1.auth)("admin"), cloudinary_1.upload.fields([
+    { name: "logo", maxCount: 1 },
+    { name: "favicon", maxCount: 1 },
+    { name: "googlePlayImg", maxCount: 1 },
+    { name: "applePlayImg", maxCount: 1 },
 ]), general_settings_controller_1.updateGeneralSettings);
 exports.generalSettingsRouter = router;

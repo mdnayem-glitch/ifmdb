@@ -29,7 +29,20 @@ const router = express_1.default.Router();
  *       302:
  *         description: Redirect to appropriate destination
  */
-router.get('/redirect', watch_videos_controller_1.WatchVideoController.handleDeepLinkRedirect);
+router.get("/redirect", watch_videos_controller_1.WatchVideoController.handleDeepLinkRedirect);
+/**
+ * @swagger
+ * /v1/api/watch-videos/form-options:
+ *   get:
+ *     summary: Dropdown options for the Add / Edit watch video form
+ *     tags: [Watch Videos]
+ *     security:
+ *       - bearerAuth: []
+ *     responses:
+ *       200:
+ *         description: Options retrieved successfully
+ */
+router.get("/form-options", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.getWatchVideoFormOptions);
 // ==================== CHANNEL ROUTES ====================
 /**
  * @swagger
@@ -78,7 +91,7 @@ router.get('/redirect', watch_videos_controller_1.WatchVideoController.handleDee
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/channels', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createChannelValidation), watch_videos_controller_1.WatchVideoController.createChannel);
+router.post("/channels", (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createChannelValidation), watch_videos_controller_1.WatchVideoController.createChannel);
 /**
  * @swagger
  * /v1/api/watch-videos/channels:
@@ -149,7 +162,7 @@ router.post('/channels', (0, authMiddleware_1.auth)(), (0, validateRequest_1.def
  *                           type: integer
  *                           example: 5
  */
-router.get('/channels', (0, authMiddleware_1.optionalAuth)(), watch_videos_controller_1.WatchVideoController.getAllChannels);
+router.get("/channels", (0, authMiddleware_1.optionalAuth)(), watch_videos_controller_1.WatchVideoController.getAllChannels);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{id}:
@@ -193,7 +206,7 @@ router.get('/channels', (0, authMiddleware_1.optionalAuth)(), watch_videos_contr
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.get('/channels/:id', (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.getChannelById);
+router.get("/channels/:id", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.getChannelById);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{id}:
@@ -243,7 +256,7 @@ router.get('/channels/:id', (0, authMiddleware_1.auth)(), watch_videos_controlle
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.put('/channels/:id', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateChannelValidation), watch_videos_controller_1.WatchVideoController.updateChannel);
+router.put("/channels/:id", (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateChannelValidation), watch_videos_controller_1.WatchVideoController.updateChannel);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{id}:
@@ -285,7 +298,7 @@ router.put('/channels/:id', (0, authMiddleware_1.auth)(), (0, validateRequest_1.
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.delete('/channels/:id', (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.deleteChannel);
+router.delete("/channels/:id", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.deleteChannel);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{channelId}/subscribe:
@@ -330,7 +343,7 @@ router.delete('/channels/:id', (0, authMiddleware_1.auth)(), watch_videos_contro
  *                       type: number
  *                       example: 125001
  */
-router.post('/channels/:channelId/subscribe', (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.subscribeToChannel);
+router.post("/channels/:channelId/subscribe", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.subscribeToChannel);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{channelId}/unsubscribe:
@@ -375,7 +388,7 @@ router.post('/channels/:channelId/subscribe', (0, authMiddleware_1.auth)(), watc
  *                       type: number
  *                       example: 124999
  */
-router.post('/channels/:channelId/unsubscribe', (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.unsubscribeFromChannel);
+router.post("/channels/:channelId/unsubscribe", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.unsubscribeFromChannel);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{channelId}/toggle-notification:
@@ -417,7 +430,7 @@ router.post('/channels/:channelId/unsubscribe', (0, authMiddleware_1.auth)(), wa
  *                       type: boolean
  *                       example: true
  */
-router.patch('/channels/:channelId/toggle-notification', (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.toggleNotification);
+router.patch("/channels/:channelId/toggle-notification", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.toggleNotification);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{channelId}/subscription:
@@ -455,7 +468,7 @@ router.patch('/channels/:channelId/toggle-notification', (0, authMiddleware_1.au
  *                 data:
  *                   $ref: '#/components/schemas/SubscriptionStatus'
  */
-router.get('/channels/:channelId/subscription', (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.checkSubscription);
+router.get("/channels/:channelId/subscription", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.checkSubscription);
 /**
  * @swagger
  * /v1/api/watch-videos/channels/{channelId}/videos:
@@ -513,7 +526,7 @@ router.get('/channels/:channelId/subscription', (0, authMiddleware_1.auth)(), wa
  *                     pagination:
  *                       type: object
  */
-router.get('/channels/:channelId/videos', watch_videos_controller_1.WatchVideoController.getVideosByChannel);
+router.get("/channels/:channelId/videos", watch_videos_controller_1.WatchVideoController.getVideosByChannel);
 /**
  * @swagger
  * /v1/api/watch-videos/user/subscriptions:
@@ -554,7 +567,7 @@ router.get('/channels/:channelId/videos', watch_videos_controller_1.WatchVideoCo
  *                         type: string
  *                         format: date-time
  */
-router.get('/user/subscriptions', (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.getUserSubscriptions);
+router.get("/user/subscriptions", (0, authMiddleware_1.auth)(), watch_videos_controller_1.WatchVideoController.getUserSubscriptions);
 // ==================== CATEGORY ROUTES ====================
 /**
  * @swagger
@@ -595,7 +608,7 @@ router.get('/user/subscriptions', (0, authMiddleware_1.auth)(), watch_videos_con
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/categories', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createCategoryValidation), watch_videos_controller_1.WatchVideoController.createCategory);
+router.post("/categories", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createCategoryValidation), watch_videos_controller_1.WatchVideoController.createCategory);
 /**
  * @swagger
  * /v1/api/watch-videos/categories:
@@ -636,7 +649,7 @@ router.post('/categories', (0, validateRequest_1.default)(watch_videos_validatio
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideoCategory'
  */
-router.get('/categories', watch_videos_controller_1.WatchVideoController.getAllCategories);
+router.get("/categories", watch_videos_controller_1.WatchVideoController.getAllCategories);
 /**
  * @swagger
  * /v1/api/watch-videos/categories/{id}:
@@ -699,7 +712,7 @@ router.get('/categories', watch_videos_controller_1.WatchVideoController.getAllC
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.put('/categories/:id', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateCategoryValidation), watch_videos_controller_1.WatchVideoController.updateCategory);
+router.put("/categories/:id", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateCategoryValidation), watch_videos_controller_1.WatchVideoController.updateCategory);
 /**
  * @swagger
  * /v1/api/watch-videos/categories/{id}:
@@ -739,7 +752,7 @@ router.put('/categories/:id', (0, validateRequest_1.default)(watch_videos_valida
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.delete('/categories/:id', watch_videos_controller_1.WatchVideoController.deleteCategory);
+router.delete("/categories/:id", watch_videos_controller_1.WatchVideoController.deleteCategory);
 // ==================== WATCH VIDEO ROUTES ====================
 /**
  * @swagger
@@ -788,7 +801,7 @@ router.delete('/categories/:id', watch_videos_controller_1.WatchVideoController.
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createWatchVideoValidation), watch_videos_controller_1.WatchVideoController.createWatchVideo);
+router.post("/", (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createWatchVideoValidation), watch_videos_controller_1.WatchVideoController.createWatchVideo);
 /**
  * @swagger
  * /v1/api/watch-videos:
@@ -928,7 +941,7 @@ router.post('/', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(wa
  *                           type: integer
  *                           example: 15
  */
-router.get('/', (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.getWatchVideosValidation), watch_videos_controller_1.WatchVideoController.getAllWatchVideos);
+router.get("/", (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.getWatchVideosValidation), watch_videos_controller_1.WatchVideoController.getAllWatchVideos);
 /**
  * @swagger
  * /v1/api/watch-videos/featured:
@@ -965,7 +978,7 @@ router.get('/', (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.defa
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideo'
  */
-router.get('/featured', watch_videos_controller_1.WatchVideoController.getFeaturedVideos);
+router.get("/featured", watch_videos_controller_1.WatchVideoController.getFeaturedVideos);
 /**
  * @swagger
  * /v1/api/watch-videos/trending:
@@ -1008,7 +1021,7 @@ router.get('/featured', watch_videos_controller_1.WatchVideoController.getFeatur
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideo'
  */
-router.get('/trending', watch_videos_controller_1.WatchVideoController.getTrendingVideos);
+router.get("/trending", watch_videos_controller_1.WatchVideoController.getTrendingVideos);
 /**
  * @swagger
  * /v1/api/watch-videos/recommended:
@@ -1045,7 +1058,7 @@ router.get('/trending', watch_videos_controller_1.WatchVideoController.getTrendi
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideo'
  */
-router.get('/recommended', watch_videos_controller_1.WatchVideoController.getRecommendedVideos);
+router.get("/recommended", watch_videos_controller_1.WatchVideoController.getRecommendedVideos);
 /**
  * @swagger
  * /v1/api/watch-videos/purchases:
@@ -1096,7 +1109,7 @@ router.get('/recommended', watch_videos_controller_1.WatchVideoController.getRec
  *                     pagination:
  *                       type: object
  */
-router.get('/purchases', razorpay_payment_controller_1.RazorpayVideoPaymentController.getAllPurchases);
+router.get("/purchases", razorpay_payment_controller_1.RazorpayVideoPaymentController.getAllPurchases);
 /**
  * @swagger
  * /v1/api/watch-videos/{id}:
@@ -1190,7 +1203,7 @@ router.get('/purchases', razorpay_payment_controller_1.RazorpayVideoPaymentContr
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.get('/:id', (0, authMiddleware_1.optionalAuth)(), watch_videos_controller_1.WatchVideoController.getWatchVideoById);
+router.get("/:id", (0, authMiddleware_1.optionalAuth)(), watch_videos_controller_1.WatchVideoController.getWatchVideoById);
 /**
  * @swagger
  * /v1/api/watch-videos/{id}:
@@ -1259,7 +1272,7 @@ router.get('/:id', (0, authMiddleware_1.optionalAuth)(), watch_videos_controller
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.put('/:id', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateWatchVideoValidation), watch_videos_controller_1.WatchVideoController.updateWatchVideo);
+router.put("/:id", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateWatchVideoValidation), watch_videos_controller_1.WatchVideoController.updateWatchVideo);
 /**
  * @swagger
  * /v1/api/watch-videos/{id}:
@@ -1299,7 +1312,7 @@ router.put('/:id', (0, validateRequest_1.default)(watch_videos_validation_1.Watc
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.delete('/:id', watch_videos_controller_1.WatchVideoController.deleteWatchVideo);
+router.delete("/:id", watch_videos_controller_1.WatchVideoController.deleteWatchVideo);
 // ==================== EPISODE & SEASON ROUTES ====================
 /**
  * @swagger
@@ -1359,7 +1372,7 @@ router.delete('/:id', watch_videos_controller_1.WatchVideoController.deleteWatch
  *                 data:
  *                   $ref: '#/components/schemas/Season'
  */
-router.post('/:videoId/seasons', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.addSeasonValidation), watch_videos_controller_1.WatchVideoController.addSeason);
+router.post("/:videoId/seasons", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.addSeasonValidation), watch_videos_controller_1.WatchVideoController.addSeason);
 /**
  * @swagger
  * /v1/api/watch-videos/{videoId}/seasons/{seasonNumber}/episodes:
@@ -1435,7 +1448,7 @@ router.post('/:videoId/seasons', (0, validateRequest_1.default)(watch_videos_val
  *                 data:
  *                   $ref: '#/components/schemas/Episode'
  */
-router.post('/:videoId/seasons/:seasonNumber/episodes', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.addEpisodeValidation), watch_videos_controller_1.WatchVideoController.addEpisode);
+router.post("/:videoId/seasons/:seasonNumber/episodes", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.addEpisodeValidation), watch_videos_controller_1.WatchVideoController.addEpisode);
 // ==================== REVIEW & RATING ROUTES ====================
 /**
  * @swagger
@@ -1478,7 +1491,7 @@ router.post('/:videoId/seasons/:seasonNumber/episodes', (0, validateRequest_1.de
  *                 data:
  *                   $ref: '#/components/schemas/VideoReview'
  */
-router.post('/:videoId/reviews', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.addReviewValidation), watch_videos_controller_1.WatchVideoController.addReview);
+router.post("/:videoId/reviews", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.addReviewValidation), watch_videos_controller_1.WatchVideoController.addReview);
 /**
  * @swagger
  * /v1/api/watch-videos/{videoId}/reviews:
@@ -1543,7 +1556,7 @@ router.post('/:videoId/reviews', (0, validateRequest_1.default)(watch_videos_val
  *                     pagination:
  *                       type: object
  */
-router.get('/:videoId/reviews', watch_videos_controller_1.WatchVideoController.getVideoReviews);
+router.get("/:videoId/reviews", watch_videos_controller_1.WatchVideoController.getVideoReviews);
 // ==================== LIKE ROUTES ====================
 /**
  * @swagger
@@ -1587,7 +1600,7 @@ router.get('/:videoId/reviews', watch_videos_controller_1.WatchVideoController.g
  *                       type: number
  *                       example: 98501
  */
-router.post('/:videoId/like', watch_videos_controller_1.WatchVideoController.toggleLike);
+router.post("/:videoId/like", watch_videos_controller_1.WatchVideoController.toggleLike);
 /**
  * @swagger
  * /v1/api/watch-videos/{videoId}/like/{userId}:
@@ -1634,7 +1647,7 @@ router.post('/:videoId/like', watch_videos_controller_1.WatchVideoController.tog
  *                       type: boolean
  *                       example: true
  */
-router.get('/:videoId/like/:userId', watch_videos_controller_1.WatchVideoController.checkLikeStatus);
+router.get("/:videoId/like/:userId", watch_videos_controller_1.WatchVideoController.checkLikeStatus);
 // ==================== WATCH HISTORY ROUTES ====================
 /**
  * @swagger
@@ -1685,7 +1698,7 @@ router.get('/:videoId/like/:userId', watch_videos_controller_1.WatchVideoControl
  *                       type: boolean
  *                       example: false
  */
-router.post('/:videoId/progress', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateWatchProgressValidation), watch_videos_controller_1.WatchVideoController.updateWatchProgress);
+router.post("/:videoId/progress", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.updateWatchProgressValidation), watch_videos_controller_1.WatchVideoController.updateWatchProgress);
 /**
  * @swagger
  * /v1/api/watch-videos/user/{userId}/history:
@@ -1753,7 +1766,7 @@ router.post('/:videoId/progress', (0, validateRequest_1.default)(watch_videos_va
  *                     pagination:
  *                       type: object
  */
-router.get('/user/:userId/history', watch_videos_controller_1.WatchVideoController.getWatchHistory);
+router.get("/user/:userId/history", watch_videos_controller_1.WatchVideoController.getWatchHistory);
 /**
  * @swagger
  * /v1/api/watch-videos/user/{userId}/continue-watching:
@@ -1805,7 +1818,7 @@ router.get('/user/:userId/history', watch_videos_controller_1.WatchVideoControll
  *                         type: string
  *                         format: date-time
  */
-router.get('/user/:userId/continue-watching', watch_videos_controller_1.WatchVideoController.getContinueWatching);
+router.get("/user/:userId/continue-watching", watch_videos_controller_1.WatchVideoController.getContinueWatching);
 // ==================== USER PURCHASES ROUTES ====================
 /**
  * @swagger
@@ -1864,7 +1877,7 @@ router.get('/user/:userId/continue-watching', watch_videos_controller_1.WatchVid
  *                     pagination:
  *                       type: object
  */
-router.get('/user/:userId/purchases', watch_videos_controller_1.WatchVideoController.getUserPurchases);
+router.get("/user/:userId/purchases", watch_videos_controller_1.WatchVideoController.getUserPurchases);
 /**
  * @swagger
  * /v1/api/watch-videos/{videoId}/access/{userId}:
@@ -1922,7 +1935,7 @@ router.get('/user/:userId/purchases', watch_videos_controller_1.WatchVideoContro
  *                       format: date-time
  *                       nullable: true
  */
-router.get('/:videoId/access/:userId', watch_videos_controller_1.WatchVideoController.checkVideoAccess);
+router.get("/:videoId/access/:userId", watch_videos_controller_1.WatchVideoController.checkVideoAccess);
 // ==================== SECURE VIDEO STREAMING ====================
 /**
  * @swagger
@@ -1969,7 +1982,7 @@ router.get('/:videoId/access/:userId', watch_videos_controller_1.WatchVideoContr
  *       404:
  *         description: Video not found
  */
-router.get('/:videoId/stream', watch_videos_controller_1.WatchVideoController.getSecureVideoStream);
+router.get("/:videoId/stream", watch_videos_controller_1.WatchVideoController.getSecureVideoStream);
 /**
  * @swagger
  * /watch-videos/stream/verify:
@@ -1988,7 +2001,7 @@ router.get('/:videoId/stream', watch_videos_controller_1.WatchVideoController.ge
  *       401:
  *         description: Invalid or expired token
  */
-router.get('/stream/verify', watch_videos_controller_1.WatchVideoController.verifyStreamAccess);
+router.get("/stream/verify", watch_videos_controller_1.WatchVideoController.verifyStreamAccess);
 // ==================== RAZORPAY PAYMENT ROUTES ====================
 /**
  * @swagger
@@ -2037,7 +2050,7 @@ router.get('/stream/verify', watch_videos_controller_1.WatchVideoController.veri
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/:videoId/payment/create-order', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createPaymentOrderValidation), razorpay_payment_controller_1.RazorpayVideoPaymentController.createVideoPaymentOrder);
+router.post("/:videoId/payment/create-order", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.createPaymentOrderValidation), razorpay_payment_controller_1.RazorpayVideoPaymentController.createVideoPaymentOrder);
 /**
  * @swagger
  * /v1/api/watch-videos/payment/verify:
@@ -2086,7 +2099,7 @@ router.post('/:videoId/payment/create-order', (0, validateRequest_1.default)(wat
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/payment/verify', razorpay_payment_controller_1.RazorpayVideoPaymentController.verifyVideoPayment);
+router.post("/payment/verify", razorpay_payment_controller_1.RazorpayVideoPaymentController.verifyVideoPayment);
 /**
  * @swagger
  * /v1/api/watch-videos/payment/status/{orderId}:
@@ -2142,7 +2155,7 @@ router.post('/payment/verify', razorpay_payment_controller_1.RazorpayVideoPaymen
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.get('/payment/status/:orderId', razorpay_payment_controller_1.RazorpayVideoPaymentController.getVideoPaymentStatus);
+router.get("/payment/status/:orderId", razorpay_payment_controller_1.RazorpayVideoPaymentController.getVideoPaymentStatus);
 /**
  * @swagger
  * /v1/api/watch-videos/payment/webhook:
@@ -2172,7 +2185,7 @@ router.get('/payment/status/:orderId', razorpay_payment_controller_1.RazorpayVid
  *                   type: string
  *                   example: Webhook processed successfully
  */
-router.post('/payment/webhook', razorpay_payment_controller_1.RazorpayVideoPaymentController.handleVideoPaymentWebhook);
+router.post("/payment/webhook", razorpay_payment_controller_1.RazorpayVideoPaymentController.handleVideoPaymentWebhook);
 /**
  * @swagger
  * /v1/api/watch-videos/payment/refund/{purchaseId}:
@@ -2234,7 +2247,7 @@ router.post('/payment/webhook', razorpay_payment_controller_1.RazorpayVideoPayme
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/payment/refund/:purchaseId', (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.initiateRefundValidation), razorpay_payment_controller_1.RazorpayVideoPaymentController.initiateVideoRefund);
+router.post("/payment/refund/:purchaseId", (0, validateRequest_1.default)(watch_videos_validation_1.WatchVideoValidation.initiateRefundValidation), razorpay_payment_controller_1.RazorpayVideoPaymentController.initiateVideoRefund);
 /**
  * @swagger
  * /v1/api/watch-videos/vendor/{vendorId}/purchases:
@@ -2310,7 +2323,7 @@ router.post('/payment/refund/:purchaseId', (0, validateRequest_1.default)(watch_
  *                     pagination:
  *                       type: object
  */
-router.get('/vendor/:vendorId/purchases', razorpay_payment_controller_1.RazorpayVideoPaymentController.getVendorPurchases);
+router.get("/vendor/:vendorId/purchases", razorpay_payment_controller_1.RazorpayVideoPaymentController.getVendorPurchases);
 // ==================== VIDEO EXPIRY MANAGEMENT (Admin) ====================
 /**
  * @swagger
@@ -2336,7 +2349,7 @@ router.get('/vendor/:vendorId/purchases', razorpay_payment_controller_1.Razorpay
  *       200:
  *         description: Scheduled videos retrieved
  */
-router.get('/admin/scheduled-videos', (0, authMiddleware_1.auth)('admin'), watch_videos_controller_1.WatchVideoController.getScheduledVideos);
+router.get("/admin/scheduled-videos", (0, authMiddleware_1.auth)("admin"), watch_videos_controller_1.WatchVideoController.getScheduledVideos);
 /**
  * @swagger
  * /v1/api/watch-videos/admin/process-expired:
@@ -2348,7 +2361,7 @@ router.get('/admin/scheduled-videos', (0, authMiddleware_1.auth)('admin'), watch
  *       200:
  *         description: Expired videos processed
  */
-router.post('/admin/process-expired', (0, authMiddleware_1.auth)('admin'), watch_videos_controller_1.WatchVideoController.processExpiredVideosManually);
+router.post("/admin/process-expired", (0, authMiddleware_1.auth)("admin"), watch_videos_controller_1.WatchVideoController.processExpiredVideosManually);
 /**
  * @swagger
  * /v1/api/watch-videos/admin/expiring-soon:
@@ -2366,5 +2379,5 @@ router.post('/admin/process-expired', (0, authMiddleware_1.auth)('admin'), watch
  *       200:
  *         description: Expiring videos retrieved
  */
-router.get('/admin/expiring-soon', (0, authMiddleware_1.auth)('admin'), watch_videos_controller_1.WatchVideoController.getUpcomingExpiringVideos);
+router.get("/admin/expiring-soon", (0, authMiddleware_1.auth)("admin"), watch_videos_controller_1.WatchVideoController.getUpcomingExpiringVideos);
 exports.default = router;

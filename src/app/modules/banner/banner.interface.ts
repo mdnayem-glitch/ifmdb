@@ -1,11 +1,18 @@
-import { Document } from 'mongoose';
+import { Document } from "mongoose";
 
-export type BannerType = 'home' | 'film_mart' | 'events' | 'watch_movies';
-export type BannerPlatform = 'web' | 'mobile' | 'both';
+export type BannerType = "home" | "film_mart" | "events" | "watch_movies";
+export type BannerPlatform = "web" | "mobile" | "both";
 
 export interface IBanner extends Document {
-  title: string;
-  image: string;
+  movieNameImg: string;
+  movieName: string;
+  MovieBanner: string;
+  duration: string;
+  releaseYr: string;
+  Language: string;
+  certidied: string;
+  shortDesc: string;
+  tags: string;
   bannerType: BannerType;
   platform: BannerPlatform;
   isActive: boolean;
@@ -14,7 +21,3 @@ export interface IBanner extends Document {
   createdAt: Date;
   updatedAt: Date;
 }
-
-
-
-

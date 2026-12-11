@@ -37,6 +37,10 @@ import dashboardRouter from "../modules/dashboard/dashboard.routes";
 import { homepageCategoryRouter } from "../modules/homepage-category/homepage-category.routes";
 import { eventParticipationTypeRouter } from "../modules/event-participation-type/event-participation-type.routes";
 import { eventTypeRouter } from "../modules/event-type/event-type.routes";
+import { feedbackRouter } from "../modules/feedback/feedback.routes";
+import { popularLanguageRouter } from "../modules/popularLanguages/popularLanguage.routes";
+import { popularGenersRouter } from "../modules/popular-geners/popularGeners.routes";
+import { reactionRouter } from "../modules/reaction/reaction.route";
 
 const router = Router();
 const moduleRoutes = [
@@ -90,6 +94,10 @@ const moduleRoutes = [
     route: saveCardRouter,
   },
 
+  {
+    path: "/feedback",
+    route: feedbackRouter,
+  },
   {
     path: "/faqs",
     route: faqRouter,
@@ -215,6 +223,18 @@ const moduleRoutes = [
   {
     path: "/event-types",
     route: eventTypeRouter,
+  },
+  {
+    path: "/popular-languages",
+    route: popularLanguageRouter,
+  },
+  {
+    path: "/popular-geners",
+    route: popularGenersRouter,
+  },
+  {
+    path: "/reactions",
+    route: reactionRouter,
   },
 ];
 

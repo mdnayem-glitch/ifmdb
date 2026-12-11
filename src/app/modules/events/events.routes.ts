@@ -1,14 +1,14 @@
-import express from 'express';
-import { EventController } from './events.controller';
-import validateRequest from '../../middlewares/validateRequest';
-import { EventValidation } from './events.validation';
-import { EventBookingController } from './event-booking.controller';
-import { EventBookingValidation } from './event-booking.validation';
-import { RazorpayPaymentController } from './razorpay-payment.controller';
-import { auth, optionalAuth } from '../../middlewares/authMiddleware';
-import * as TicketScannerController from './ticket-scanner.controller';
-import * as TicketScannerValidation from './ticket-scanner.validation';
-import { authenticateScanner } from './ticket-scanner.middleware';
+import express from "express";
+import { EventController } from "./events.controller";
+import validateRequest from "../../middlewares/validateRequest";
+import { EventValidation } from "./events.validation";
+import { EventBookingController } from "./event-booking.controller";
+import { EventBookingValidation } from "./event-booking.validation";
+import { RazorpayPaymentController } from "./razorpay-payment.controller";
+import { auth, optionalAuth } from "../../middlewares/authMiddleware";
+import * as TicketScannerController from "./ticket-scanner.controller";
+import * as TicketScannerValidation from "./ticket-scanner.validation";
+import { authenticateScanner } from "./ticket-scanner.middleware";
 
 const router = express.Router();
 
@@ -44,7 +44,7 @@ const router = express.Router();
  *         longitude:
  *           type: number
  *           description: Longitude coordinate
- * 
+ *
  *     EventPerformer:
  *       type: object
  *       required:
@@ -63,7 +63,7 @@ const router = express.Router();
  *         bio:
  *           type: string
  *           description: Biography of the performer
- * 
+ *
  *     EventOrganizer:
  *       type: object
  *       required:
@@ -82,7 +82,7 @@ const router = express.Router();
  *         logo:
  *           type: string
  *           description: URL to organizer's logo
- * 
+ *
  *     Event:
  *       type: object
  *       required:
@@ -108,6 +108,10 @@ const router = express.Router();
  *         description:
  *           type: string
  *           description: Event description
+ *         shortDesc:
+ *           type: string
+ *           maxLength: 300
+ *           description: Short description shown on cards
  *         eventType:
  *           type: string
  *           enum: [comedy, music, concert, theater, sports, conference, workshop, other]
@@ -174,6 +178,12 @@ const router = express.Router();
  *         posterImage:
  *           type: string
  *           description: URL to poster image
+ *         verticalPoster:
+ *           type: string
+ *           description: URL to vertical poster image
+ *         videoUrl:
+ *           type: string
+ *           description: Video URL
  *         galleryImages:
  *           type: array
  *           items:
@@ -199,13 +209,35 @@ const router = express.Router();
  *         isActive:
  *           type: boolean
  *           description: Whether the event is active
+ *         homeSection:
+ *           type: string
+ *           nullable: true
+ *           description: Home page section ID (SectionDivider ObjectId). Send "" or null for none.
+ *         homeSectionTitle:
+ *           type: string
+ *           nullable: true
+ *           description: Home page section title ID (SectionTitle ObjectId). Send "" or null for none.
+ *         sectionType:
+ *           type: string
+ *           enum: [vertical, horizontal]
+ *           default: vertical
+ *           description: Card layout inside the home page section
+ *         order:
+ *           type: integer
+ *           minimum: 0
+ *           default: 0
+ *           description: Position inside the section (lower comes first)
+ *         homeBanner:
+ *           type: boolean
+ *           default: false
+ *           description: Show this event in the home page banner
  *         createdAt:
  *           type: string
  *           format: date-time
  *         updatedAt:
  *           type: string
  *           format: date-time
- * 
+ *
  *     EventBooking:
  *       type: object
  *       properties:
@@ -271,7 +303,7 @@ const router = express.Router();
  *         expiresAt:
  *           type: string
  *           format: date-time
- * 
+ *
  *     EventBookingCreateRequest:
  *       type: object
  *       required:
@@ -334,7 +366,7 @@ const router = express.Router();
  *             phone:
  *               type: string
  *               description: Customer phone number
- * 
+ *
  *     EventPaymentRequest:
  *       type: object
  *       required:
@@ -358,7 +390,7 @@ const router = express.Router();
  *           type: string
  *         gatewayResponse:
  *           type: object
- * 
+ *
  *     EventETicket:
  *       type: object
  *       properties:
@@ -432,10 +464,10 @@ const router = express.Router();
  *         description: Bad request
  */
 router.post(
-  '/',
+  "/",
   auth(),
   validateRequest(EventValidation.createEventValidation),
-  EventController.createEvent
+  EventController.createEvent,
 );
 
 /**
@@ -461,7 +493,7 @@ router.post(
  *         name: search
  *         schema:
  *           type: string
- *         description: Search in title, description, and tags
+ *         description: Search in title, description, short description and tags
  *       - in: query
  *         name: eventType
  *         schema:
@@ -507,10 +539,32 @@ router.post(
  *           type: number
  *         description: Maximum ticket price
  *       - in: query
+ *         name: homeSection
+ *         schema:
+ *           type: string
+ *         description: Filter by home page section ID
+ *       - in: query
+ *         name: homeSectionTitle
+ *         schema:
+ *           type: string
+ *         description: Filter by home page section title ID
+ *       - in: query
+ *         name: sectionType
+ *         schema:
+ *           type: string
+ *           enum: [vertical, horizontal]
+ *         description: Filter by card layout in the section
+ *       - in: query
+ *         name: homeBanner
+ *         schema:
+ *           type: string
+ *           enum: ['true', 'false']
+ *         description: Filter by home banner flag
+ *       - in: query
  *         name: sortBy
  *         schema:
  *           type: string
- *           enum: [title, startDate, ticketPrice, createdAt]
+ *           enum: [title, startDate, ticketPrice, createdAt, totalTicketsSold, order]
  *           default: startDate
  *         description: Sort by field
  *       - in: query
@@ -549,10 +603,10 @@ router.post(
  *                       type: integer
  */
 router.get(
-  '/',
+  "/",
   optionalAuth(),
   validateRequest(EventValidation.getEventsValidation),
-  EventController.getAllEvents
+  EventController.getAllEvents,
 );
 
 /**
@@ -576,7 +630,7 @@ router.get(
  *       200:
  *         description: Upcoming events retrieved successfully
  */
-router.get('/upcoming', EventController.getUpcomingEvents);
+router.get("/upcoming", EventController.getUpcomingEvents);
 
 /**
  * @swagger
@@ -605,7 +659,7 @@ router.get('/upcoming', EventController.getUpcomingEvents);
  *       200:
  *         description: Events by type retrieved successfully
  */
-router.get('/type/:type', EventController.getEventsByType);
+router.get("/type/:type", EventController.getEventsByType);
 
 /**
  * @swagger
@@ -633,7 +687,7 @@ router.get('/type/:type', EventController.getEventsByType);
  *       200:
  *         description: Events by location retrieved successfully
  */
-router.get('/location/:city', EventController.getEventsByLocation);
+router.get("/location/:city", EventController.getEventsByLocation);
 
 /**
  * @swagger
@@ -656,7 +710,7 @@ router.get('/location/:city', EventController.getEventsByLocation);
  *       200:
  *         description: Best events this week retrieved successfully
  */
-router.get('/best-this-week', EventController.getBestEventsThisWeek);
+router.get("/best-this-week", EventController.getBestEventsThisWeek);
 
 /**
  * @swagger
@@ -684,7 +738,7 @@ router.get('/best-this-week', EventController.getBestEventsThisWeek);
  *       200:
  *         description: Events by category retrieved successfully
  */
-router.get('/category/:categoryId', EventController.getEventsByCategory);
+router.get("/category/:categoryId", EventController.getEventsByCategory);
 
 /**
  * @swagger
@@ -712,7 +766,70 @@ router.get('/category/:categoryId', EventController.getEventsByCategory);
  *       200:
  *         description: Events by language retrieved successfully
  */
-router.get('/language/:eventLanguage', EventController.getEventsByLanguage);
+router.get("/language/:eventLanguage", EventController.getEventsByLanguage);
+
+/**
+ * @swagger
+ * /v1/api/events/home-banner:
+ *   get:
+ *     summary: Get events shown in the home page banner (homeBanner = true), sorted by order
+ *     tags: [Events]
+ *     parameters:
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *     responses:
+ *       200:
+ *         description: Home banner events retrieved successfully
+ */
+router.get("/home-banner", EventController.getHomeBannerEvents);
+
+/**
+ * @swagger
+ * /v1/api/events/home-section/{sectionId}:
+ *   get:
+ *     summary: Get events of a home page section, sorted by order
+ *     tags: [Events]
+ *     parameters:
+ *       - in: path
+ *         name: sectionId
+ *         required: true
+ *         schema:
+ *           type: string
+ *         description: Home page section ID (SectionDivider)
+ *       - in: query
+ *         name: homeSectionTitle
+ *         schema:
+ *           type: string
+ *         description: Filter by section title ID (SectionTitle)
+ *       - in: query
+ *         name: sectionType
+ *         schema:
+ *           type: string
+ *           enum: [vertical, horizontal]
+ *         description: Filter by card layout
+ *       - in: query
+ *         name: page
+ *         schema:
+ *           type: integer
+ *           default: 1
+ *       - in: query
+ *         name: limit
+ *         schema:
+ *           type: integer
+ *           default: 10
+ *     responses:
+ *       200:
+ *         description: Home section events retrieved successfully
+ */
+router.get("/home-section/:sectionId", EventController.getEventsByHomeSection);
 
 /**
  * @swagger
@@ -776,10 +893,10 @@ router.get('/language/:eventLanguage', EventController.getEventsByLanguage);
  *         description: Event bookings retrieved successfully
  */
 router.get(
-  '/bookings',
-  optionalAuth(),
+  "/bookings",
+  // auth(),
   validateRequest(EventBookingValidation.getEventBookingsValidation),
-  EventBookingController.getAllEventBookings
+  EventBookingController.getAllEventBookings,
 );
 
 /**
@@ -808,9 +925,9 @@ router.get(
  *         description: Event not found
  */
 router.put(
-  '/:id',
+  "/:id",
   validateRequest(EventValidation.updateEventValidation),
-  EventController.updateEvent
+  EventController.updateEvent,
 );
 
 /**
@@ -832,7 +949,7 @@ router.put(
  *       404:
  *         description: Event not found
  */
-router.delete('/:id', EventController.deleteEvent);
+router.delete("/:id", EventController.deleteEvent);
 
 /**
  * @swagger
@@ -873,9 +990,9 @@ router.delete('/:id', EventController.deleteEvent);
  *         description: Event not available for booking
  */
 router.post(
-  '/:id/book',
+  "/:id/book",
   validateRequest(EventBookingValidation.createEventBookingValidation),
-  EventBookingController.createEventBooking
+  EventBookingController.createEventBooking,
 );
 
 /**
@@ -939,7 +1056,12 @@ router.post(
  *       200:
  *         description: Event bookings retrieved successfully
  */
-// NOTE: GET /bookings is registered above with optionalAuth() so customer userId queries and vendor/admin dashboard scoping both work safely.
+router.get(
+  "/bookings",
+  auth("admin", "vendor"),
+  validateRequest(EventBookingValidation.getEventBookingsValidation),
+  EventBookingController.getAllEventBookings,
+);
 
 /**
  * @swagger
@@ -960,7 +1082,7 @@ router.post(
  *       404:
  *         description: Event booking not found
  */
-router.get('/bookings/:id', optionalAuth(), EventBookingController.getEventBookingById);
+router.get("/bookings/:id", EventBookingController.getEventBookingById);
 
 /**
  * @swagger
@@ -990,9 +1112,9 @@ router.get('/bookings/:id', optionalAuth(), EventBookingController.getEventBooki
  *         description: Event booking not found
  */
 router.post(
-  '/bookings/:id/payment',
+  "/bookings/:id/payment",
   validateRequest(EventBookingValidation.processEventPaymentValidation),
-  EventBookingController.processEventPayment
+  EventBookingController.processEventPayment,
 );
 
 /**
@@ -1016,7 +1138,7 @@ router.post(
  *       404:
  *         description: Event booking not found
  */
-router.put('/bookings/:id/cancel', optionalAuth(), EventBookingController.cancelEventBooking);
+router.put("/bookings/:id/cancel", EventBookingController.cancelEventBooking);
 
 /**
  * @swagger
@@ -1048,7 +1170,7 @@ router.put('/bookings/:id/cancel', optionalAuth(), EventBookingController.cancel
  *       404:
  *         description: E-ticket not found
  */
-router.get('/bookings/:id/ticket', EventBookingController.getEventETicket);
+router.get("/bookings/:id/ticket", EventBookingController.getEventETicket);
 
 /**
  * @swagger
@@ -1069,7 +1191,7 @@ router.get('/bookings/:id/ticket', EventBookingController.getEventETicket);
  *       404:
  *         description: Event booking not found
  */
-router.delete('/bookings/:id', auth('admin', 'vendor'), EventBookingController.deleteEventBooking);
+router.delete("/bookings/:id", EventBookingController.deleteEventBooking);
 
 /**
  * @swagger
@@ -1129,7 +1251,10 @@ router.delete('/bookings/:id', auth('admin', 'vendor'), EventBookingController.d
  *       404:
  *         description: Invalid ticket - Ticket not found
  */
-router.post('/tickets/validate/:scannerId', EventBookingController.validateTicketByScannerId);
+router.post(
+  "/tickets/validate/:scannerId",
+  EventBookingController.validateTicketByScannerId,
+);
 
 /**
  * @swagger
@@ -1178,7 +1303,10 @@ router.post('/tickets/validate/:scannerId', EventBookingController.validateTicke
  *       404:
  *         description: Ticket not found
  */
-router.get('/tickets/status/:scannerId', EventBookingController.checkTicketStatus);
+router.get(
+  "/tickets/status/:scannerId",
+  EventBookingController.checkTicketStatus,
+);
 
 // =============================================
 // RAZORPAY PAYMENT ROUTES
@@ -1242,7 +1370,10 @@ router.get('/tickets/status/:scannerId', EventBookingController.checkTicketStatu
  *       404:
  *         description: Event not found
  */
-router.post('/:id/payment/create-order', RazorpayPaymentController.createRazorpayOrder);
+router.post(
+  "/:id/payment/create-order",
+  RazorpayPaymentController.createRazorpayOrder,
+);
 
 /**
  * @swagger
@@ -1263,7 +1394,7 @@ router.post('/:id/payment/create-order', RazorpayPaymentController.createRazorpa
  *       404:
  *         description: Booking not found
  */
-router.post('/payment/verify', RazorpayPaymentController.verifyRazorpayPayment);
+router.post("/payment/verify", RazorpayPaymentController.verifyRazorpayPayment);
 
 /**
  * @swagger
@@ -1284,7 +1415,10 @@ router.post('/payment/verify', RazorpayPaymentController.verifyRazorpayPayment);
  *       404:
  *         description: Booking not found
  */
-router.get('/payment/status/:orderId', RazorpayPaymentController.getPaymentStatus);
+router.get(
+  "/payment/status/:orderId",
+  RazorpayPaymentController.getPaymentStatus,
+);
 
 /**
  * @swagger
@@ -1302,7 +1436,10 @@ router.get('/payment/status/:orderId', RazorpayPaymentController.getPaymentStatu
  *       200:
  *         description: Webhook received
  */
-router.post('/payment/webhook', RazorpayPaymentController.handleRazorpayWebhook);
+router.post(
+  "/payment/webhook",
+  RazorpayPaymentController.handleRazorpayWebhook,
+);
 
 /**
  * @swagger
@@ -1334,7 +1471,10 @@ router.post('/payment/webhook', RazorpayPaymentController.handleRazorpayWebhook)
  *       404:
  *         description: Booking not found
  */
-router.post('/payment/refund/:bookingId', RazorpayPaymentController.initiateRefund);
+router.post(
+  "/payment/refund/:bookingId",
+  RazorpayPaymentController.initiateRefund,
+);
 
 // ============ TICKET SCANNER ROUTES ============
 
@@ -1367,9 +1507,9 @@ router.post('/payment/refund/:bookingId', RazorpayPaymentController.initiateRefu
  *         description: Invalid credentials
  */
 router.post(
-  '/scanner/login',
+  "/scanner/login",
   validateRequest(TicketScannerValidation.scannerLoginSchema),
-  TicketScannerController.scannerLogin
+  TicketScannerController.scannerLogin,
 );
 
 /**
@@ -1384,7 +1524,11 @@ router.post(
  *       200:
  *         description: Logout successful
  */
-router.post('/scanner/logout', authenticateScanner, TicketScannerController.scannerLogout);
+router.post(
+  "/scanner/logout",
+  authenticateScanner,
+  TicketScannerController.scannerLogout,
+);
 
 /**
  * @swagger
@@ -1428,10 +1572,10 @@ router.post('/scanner/logout', authenticateScanner, TicketScannerController.scan
  *         description: Ticket not found
  */
 router.post(
-  '/scanner/validate',
+  "/scanner/validate",
   authenticateScanner,
   validateRequest(TicketScannerValidation.validateTicketSchema),
-  TicketScannerController.validateTicket
+  TicketScannerController.validateTicket,
 );
 
 /**
@@ -1464,7 +1608,11 @@ router.post(
  *       200:
  *         description: Scan history retrieved
  */
-router.get('/scanner/history', authenticateScanner, TicketScannerController.getScanHistory);
+router.get(
+  "/scanner/history",
+  authenticateScanner,
+  TicketScannerController.getScanHistory,
+);
 
 /**
  * @swagger
@@ -1483,7 +1631,11 @@ router.get('/scanner/history', authenticateScanner, TicketScannerController.getS
  *       200:
  *         description: Statistics retrieved
  */
-router.get('/scanner/stats', authenticateScanner, TicketScannerController.getScanStats);
+router.get(
+  "/scanner/stats",
+  authenticateScanner,
+  TicketScannerController.getScanStats,
+);
 
 // ============ VENDOR SCANNER MANAGEMENT ROUTES ============
 
@@ -1527,10 +1679,10 @@ router.get('/scanner/stats', authenticateScanner, TicketScannerController.getSca
  *         description: Validation error
  */
 router.post(
-  '/scanner-access',
-  auth('vendor', 'admin'),
+  "/scanner-access",
+  auth("vendor", "admin"),
   validateRequest(TicketScannerValidation.createScannerAccessSchema),
-  TicketScannerController.createScannerAccess
+  TicketScannerController.createScannerAccess,
 );
 
 /**
@@ -1595,9 +1747,17 @@ router.post(
  *       200:
  *         description: Scan logs retrieved
  */
-router.get('/scanner-access/logs', auth('vendor', 'admin'), TicketScannerController.getVendorScanLogs);
+router.get(
+  "/scanner-access/logs",
+  auth("vendor", "admin"),
+  TicketScannerController.getVendorScanLogs,
+);
 
-router.get('/scanner-access', auth('vendor', 'admin'), TicketScannerController.getVendorScannerAccounts);
+router.get(
+  "/scanner-access",
+  auth("vendor", "admin"),
+  TicketScannerController.getVendorScannerAccounts,
+);
 
 /**
  * @swagger
@@ -1619,7 +1779,11 @@ router.get('/scanner-access', auth('vendor', 'admin'), TicketScannerController.g
  *       404:
  *         description: Not found
  */
-router.patch('/scanner-access/:id/toggle', auth('vendor', 'admin'), TicketScannerController.toggleScannerStatus);
+router.patch(
+  "/scanner-access/:id/toggle",
+  auth("vendor", "admin"),
+  TicketScannerController.toggleScannerStatus,
+);
 
 /**
  * @swagger
@@ -1641,7 +1805,11 @@ router.patch('/scanner-access/:id/toggle', auth('vendor', 'admin'), TicketScanne
  *       404:
  *         description: Not found
  */
-router.get('/scanner-access/:id', auth('vendor', 'admin'), TicketScannerController.getScannerAccessById);
+router.get(
+  "/scanner-access/:id",
+  auth("vendor", "admin"),
+  TicketScannerController.getScannerAccessById,
+);
 
 /**
  * @swagger
@@ -1684,10 +1852,10 @@ router.get('/scanner-access/:id', auth('vendor', 'admin'), TicketScannerControll
  *         description: Not found
  */
 router.put(
-  '/scanner-access/:id',
-  auth('vendor', 'admin'),
+  "/scanner-access/:id",
+  auth("vendor", "admin"),
   validateRequest(TicketScannerValidation.updateScannerAccessSchema),
-  TicketScannerController.updateScannerAccess
+  TicketScannerController.updateScannerAccess,
 );
 
 /**
@@ -1710,7 +1878,11 @@ router.put(
  *       404:
  *         description: Not found
  */
-router.delete('/scanner-access/:id', auth('vendor', 'admin'), TicketScannerController.deleteScannerAccess);
+router.delete(
+  "/scanner-access/:id",
+  auth("vendor", "admin"),
+  TicketScannerController.deleteScannerAccess,
+);
 
 // ============ GENERIC EVENT ROUTES (MUST BE LAST) ============
 // These catch-all routes must be defined AFTER all specific routes to avoid conflicts
@@ -1745,6 +1917,6 @@ router.delete('/scanner-access/:id', auth('vendor', 'admin'), TicketScannerContr
  *       404:
  *         description: Event not found
  */
-router.get('/:id', optionalAuth(), EventController.getEventById);
+router.get("/:id", optionalAuth(), EventController.getEventById);
 
 export const eventRouter = router;

@@ -1,13 +1,13 @@
-import express from 'express';
-import { auth } from '../../middlewares/authMiddleware';
-import { upload } from '../../config/cloudinary';
+import express from "express";
+import { auth } from "../../middlewares/authMiddleware";
+import { upload } from "../../config/cloudinary";
 import {
   createAdvertise,
   getAllAdvertisements,
   getAdvertiseById,
   updateAdvertiseById,
   deleteAdvertiseById,
-} from './advertise.controller';
+} from "./advertise.controller";
 
 const router = express.Router();
 
@@ -23,7 +23,7 @@ const router = express.Router();
  * /v1/api/advertisements:
  *   post:
  *     summary: Create a new advertisement
- *     description: Creates an advertisement with image (required) and status (active|inactive, default active). Admin only.
+ *     description: Creates an advertisement. Title, subtitle, badge, button text and image are required. Admin only.
  *     tags: [Advertisements]
  *     security:
  *       - bearerAuth: []
@@ -34,17 +34,17 @@ const router = express.Router();
  *           schema:
  *             type: object
  *             properties:
- *               status:
- *                 type: string
- *                 enum: [active, inactive]
+ *               title: { type: string }
+ *               subtitle: { type: string }
+ *               badge: { type: string }
+ *               btntext: { type: string }
+ *               status: { type: string, enum: [active, inactive], default: active }
  *               link:
  *                 type: string
  *                 description: Optional URL to open when the ad is clicked
  *                 example: https://example.com/promo
- *               image:
- *                 type: string
- *                 format: binary
- *             required: [image]
+ *               image: { type: string, format: binary }
+ *             required: [title, subtitle, badge, btntext, image]
  *     responses:
  *       201:
  *         description: Advertisement created successfully
@@ -53,12 +53,9 @@ const router = express.Router();
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 statusCode:
- *                   type: integer
- *                 message:
- *                   type: string
+ *                 success: { type: boolean }
+ *                 statusCode: { type: integer }
+ *                 message: { type: string }
  *                 data:
  *                   $ref: '#/components/schemas/Advertise'
  *       400:
@@ -68,7 +65,7 @@ const router = express.Router();
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.post('/', auth('admin'), upload.single('image'), createAdvertise);
+router.post("/", auth("admin"), upload.single("image"), createAdvertise);
 
 /**
  * @swagger
@@ -84,18 +81,15 @@ router.post('/', auth('admin'), upload.single('image'), createAdvertise);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 statusCode:
- *                   type: integer
- *                 message:
- *                   type: string
+ *                 success: { type: boolean }
+ *                 statusCode: { type: integer }
+ *                 message: { type: string }
  *                 data:
  *                   type: array
  *                   items:
  *                     $ref: '#/components/schemas/Advertise'
  */
-router.get('/', getAllAdvertisements);
+router.get("/", getAllAdvertisements);
 
 /**
  * @swagger
@@ -107,8 +101,7 @@ router.get('/', getAllAdvertisements);
  *       - in: path
  *         name: id
  *         required: true
- *         schema:
- *           type: string
+ *         schema: { type: string }
  *         description: Advertisement ID
  *     responses:
  *       200:
@@ -118,12 +111,9 @@ router.get('/', getAllAdvertisements);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 statusCode:
- *                   type: integer
- *                 message:
- *                   type: string
+ *                 success: { type: boolean }
+ *                 statusCode: { type: integer }
+ *                 message: { type: string }
  *                 data:
  *                   $ref: '#/components/schemas/Advertise'
  *       404:
@@ -133,14 +123,14 @@ router.get('/', getAllAdvertisements);
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.get('/:id', getAdvertiseById);
+router.get("/:id", getAdvertiseById);
 
 /**
  * @swagger
  * /v1/api/advertisements/{id}:
  *   put:
  *     summary: Update an advertisement by ID
- *     description: Updates status and/or replaces the image. Admin only.
+ *     description: Updates any of the fields and/or replaces the image. Send an empty link to remove it. Admin only.
  *     tags: [Advertisements]
  *     security:
  *       - bearerAuth: []
@@ -148,8 +138,7 @@ router.get('/:id', getAdvertiseById);
  *       - in: path
  *         name: id
  *         required: true
- *         schema:
- *           type: string
+ *         schema: { type: string }
  *         description: Advertisement ID
  *     requestBody:
  *       required: false
@@ -158,16 +147,16 @@ router.get('/:id', getAdvertiseById);
  *           schema:
  *             type: object
  *             properties:
- *               status:
- *                 type: string
- *                 enum: [active, inactive]
+ *               title: { type: string }
+ *               subtitle: { type: string }
+ *               badge: { type: string }
+ *               btntext: { type: string }
+ *               status: { type: string, enum: [active, inactive] }
  *               link:
  *                 type: string
- *                 description: Optional URL to open when the ad is clicked
+ *                 description: Optional URL. Empty string removes the link
  *                 example: https://example.com/promo
- *               image:
- *                 type: string
- *                 format: binary
+ *               image: { type: string, format: binary }
  *     responses:
  *       200:
  *         description: Advertisement updated successfully
@@ -176,12 +165,9 @@ router.get('/:id', getAdvertiseById);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 statusCode:
- *                   type: integer
- *                 message:
- *                   type: string
+ *                 success: { type: boolean }
+ *                 statusCode: { type: integer }
+ *                 message: { type: string }
  *                 data:
  *                   $ref: '#/components/schemas/Advertise'
  *       404:
@@ -191,7 +177,7 @@ router.get('/:id', getAdvertiseById);
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.put('/:id', auth('admin'), upload.single('image'), updateAdvertiseById);
+router.put("/:id", auth("admin"), upload.single("image"), updateAdvertiseById);
 
 /**
  * @swagger
@@ -205,8 +191,7 @@ router.put('/:id', auth('admin'), upload.single('image'), updateAdvertiseById);
  *       - in: path
  *         name: id
  *         required: true
- *         schema:
- *           type: string
+ *         schema: { type: string }
  *         description: Advertisement ID
  *     responses:
  *       200:
@@ -216,12 +201,9 @@ router.put('/:id', auth('admin'), upload.single('image'), updateAdvertiseById);
  *             schema:
  *               type: object
  *               properties:
- *                 success:
- *                   type: boolean
- *                 statusCode:
- *                   type: integer
- *                 message:
- *                   type: string
+ *                 success: { type: boolean }
+ *                 statusCode: { type: integer }
+ *                 message: { type: string }
  *                 data:
  *                   $ref: '#/components/schemas/Advertise'
  *       404:
@@ -231,6 +213,6 @@ router.put('/:id', auth('admin'), upload.single('image'), updateAdvertiseById);
  *             schema:
  *               $ref: '#/components/schemas/Error'
  */
-router.delete('/:id', auth('admin'), deleteAdvertiseById);
+router.delete("/:id", auth("admin"), deleteAdvertiseById);
 
 export const advertiseRouter = router;

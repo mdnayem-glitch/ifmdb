@@ -37,7 +37,8 @@ exports.MovieCategory = void 0;
 const mongoose_1 = __importStar(require("mongoose"));
 const MovieCategorySchema = new mongoose_1.Schema({
     title: { type: String, required: true, unique: true, trim: true },
-    status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    categoryImg: { type: String, default: "", trim: true },
+    status: { type: String, enum: ["active", "inactive"], default: "active" },
     isDeleted: { type: Boolean, default: false },
 }, { timestamps: true });
-exports.MovieCategory = mongoose_1.default.model('MovieCategory', MovieCategorySchema);
+exports.MovieCategory = mongoose_1.default.model("MovieCategory", MovieCategorySchema);

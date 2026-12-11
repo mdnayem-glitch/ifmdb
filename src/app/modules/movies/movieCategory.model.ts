@@ -1,8 +1,9 @@
-import mongoose, { Schema, Document } from 'mongoose';
+import mongoose, { Schema, Document } from "mongoose";
 
 export interface IMovieCategory extends Document {
   title: string;
-  status: 'active' | 'inactive';
+  categoryImg: string;
+  status: "active" | "inactive";
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -11,10 +12,14 @@ export interface IMovieCategory extends Document {
 const MovieCategorySchema: Schema = new Schema(
   {
     title: { type: String, required: true, unique: true, trim: true },
-    status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    categoryImg: { type: String, default: "", trim: true },
+    status: { type: String, enum: ["active", "inactive"], default: "active" },
     isDeleted: { type: Boolean, default: false },
   },
-  { timestamps: true }
+  { timestamps: true },
 );
 
-export const MovieCategory = mongoose.model<IMovieCategory>('MovieCategory', MovieCategorySchema);
+export const MovieCategory = mongoose.model<IMovieCategory>(
+  "MovieCategory",
+  MovieCategorySchema,
+);

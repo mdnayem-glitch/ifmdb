@@ -12,7 +12,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.buildEventBookingSnapshot = exports.resolveAttendanceDate = exports.EventBookingController = void 0;
+exports.resolveAttendanceDate = exports.EventBookingController = void 0;
 const http_status_1 = __importDefault(require("http-status"));
 const mongoose_1 = __importDefault(require("mongoose"));
 const qrcode_1 = __importDefault(require("qrcode"));
@@ -39,67 +39,6 @@ const generateTicketScannerId = () => {
     const checksum = Math.random().toString(36).substring(2, 4);
     return `SCAN${timestamp}${randomStr}${checksum}`.toUpperCase();
 };
-const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Snapshot key event fields so deleted events retain title & metadata on bookings.
-const buildEventBookingSnapshot = (event) => {
-    if (!event)
-        return {};
-    const title = String(event.title || '').trim();
-    const loc = event.location || {};
-    return {
-        vendorId: event.vendorId ? new mongoose_1.default.Types.ObjectId(String(event.vendorId)) : null,
-        eventTitle: title,
-        eventSnapshot: {
-            title,
-            posterImage: String(event.posterImage || ''),
-            startDate: event.startDate || null,
-            endDate: event.endDate || null,
-            startTime: String(event.startTime || ''),
-            venueName: String(loc.venueName || ''),
-            city: String(loc.city || ''),
-            address: String(loc.address || ''),
-        },
-    };
-};
-exports.buildEventBookingSnapshot = buildEventBookingSnapshot;
-// Normalize returned bookings so UI can rely on eventTitle / eventSnapshot even if eventId was deleted.
-const enrichBookingWithEventFallback = (booking) => {
-    if (!booking)
-        return booking;
-    const rawEvent = booking.eventId;
-    const isLiveEvent = typeof rawEvent === 'object' && rawEvent !== null && Boolean(rawEvent._id || rawEvent.title);
-    const snapshot = booking.eventSnapshot || {};
-    const loc = isLiveEvent ? rawEvent.location || {} : {};
-    const resolvedTitle = isLiveEvent
-        ? String(rawEvent.title || booking.eventTitle || snapshot.title || '').trim()
-        : String(booking.eventTitle || snapshot.title || '').trim();
-    return Object.assign(Object.assign({}, booking), { eventTitle: resolvedTitle, eventSnapshot: {
-            title: resolvedTitle,
-            posterImage: String((isLiveEvent ? rawEvent.posterImage : '') || snapshot.posterImage || ''),
-            startDate: (isLiveEvent ? rawEvent.startDate : null) || snapshot.startDate || null,
-            endDate: (isLiveEvent ? rawEvent.endDate : null) || snapshot.endDate || null,
-            startTime: String((isLiveEvent ? rawEvent.startTime : '') || snapshot.startTime || ''),
-            venueName: String(loc.venueName || snapshot.venueName || ''),
-            city: String(loc.city || snapshot.city || ''),
-            address: String(loc.address || snapshot.address || ''),
-        }, isEventDeleted: !isLiveEvent });
-};
-const isBookingOwnedByVendor = (booking, vendorUserId) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b;
-    const uid = String(vendorUserId);
-    if ((booking === null || booking === void 0 ? void 0 : booking.vendorId) && String(booking.vendorId) === uid)
-        return true;
-    const populatedVendor = (_a = booking === null || booking === void 0 ? void 0 : booking.eventId) === null || _a === void 0 ? void 0 : _a.vendorId;
-    if (populatedVendor && String(populatedVendor) === uid)
-        return true;
-    if (booking === null || booking === void 0 ? void 0 : booking.eventId) {
-        const eventIdVal = ((_b = booking.eventId) === null || _b === void 0 ? void 0 : _b._id) || booking.eventId;
-        const ev = yield events_model_1.default.findById(eventIdVal).select('vendorId').lean();
-        if (ev && ev.vendorId && String(ev.vendorId) === uid)
-            return true;
-    }
-    return false;
-});
 // Validate attendance date falls within the event's running window (start → end)
 // Returns a normalized Date (set to midnight UTC of the chosen day) or null.
 const resolveAttendanceDate = (attendanceDate, event) => {
@@ -288,22 +227,38 @@ const createEventBooking = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
     }
     const totalAmount = unitPrice * quantity;
     const finalAmount = totalAmount + bookingFee + taxAmount - discountAmount;
-    const bookingData = Object.assign(Object.assign({ eventId: new mongoose_1.default.Types.ObjectId(eventId) }, buildEventBookingSnapshot(event)), { userId: new mongoose_1.default.Types.ObjectId(userId), bookingReference: generateBookingReference(), quantity,
-        bookingType, seatType: bookingType === 'pass' ? (eventPass || 'Pass') : seatType, eventPass: bookingType === 'pass' ? eventPass : '', passPerks: bookingType === 'pass' && resolvedPass
+    const bookingData = {
+        eventId: new mongoose_1.default.Types.ObjectId(eventId),
+        userId: new mongoose_1.default.Types.ObjectId(userId),
+        bookingReference: generateBookingReference(),
+        quantity,
+        bookingType,
+        seatType: bookingType === 'pass' ? (eventPass || 'Pass') : seatType,
+        eventPass: bookingType === 'pass' ? eventPass : '',
+        passPerks: bookingType === 'pass' && resolvedPass
             ? {
                 foodIncluded: !!resolvedPass.foodIncluded,
                 parkingAvailable: !!resolvedPass.parkingAvailable,
                 description: resolvedPass.description || '',
             }
-            : undefined, eventCategory, 
+            : undefined,
+        eventCategory,
         // Passes cover all days, so attendance date is not meaningful; keep null.
-        attendanceDate: bookingType === 'pass' ? null : attendance.value, unitPrice,
+        attendanceDate: bookingType === 'pass' ? null : attendance.value,
+        unitPrice,
         totalAmount,
         bookingFee,
         taxAmount,
         discountAmount,
-        finalAmount, paymentStatus: 'pending', bookingStatus: 'confirmed', paymentMethod, transactionId: '', bookedAt: new Date(), expiresAt: new Date(Date.now() + 15 * 60 * 1000), // 15 minutes from now
-        customerDetails });
+        finalAmount,
+        paymentStatus: 'pending',
+        bookingStatus: 'confirmed',
+        paymentMethod,
+        transactionId: '',
+        bookedAt: new Date(),
+        expiresAt: new Date(Date.now() + 15 * 60 * 1000), // 15 minutes from now
+        customerDetails,
+    };
     const newBooking = yield event_booking_model_1.EventBooking.create(bookingData);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
@@ -314,82 +269,24 @@ const createEventBooking = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
 }));
 const getAllEventBookings = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
-    const { page = '1', limit = '10', userId, eventId, vendorId, search, paymentStatus, bookingStatus, startDate, endDate, sortBy = 'bookedAt', sortOrder = 'desc', } = req.query;
-    const pageNum = Math.max(1, parseInt(page, 10) || 1);
-    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 10));
+    const { page = 1, limit = 10, userId, eventId, paymentStatus, bookingStatus, startDate, endDate, sortBy = 'bookedAt', sortOrder = 'desc', } = req.query;
+    const pageNum = parseInt(page);
+    const limitNum = parseInt(limit);
     const skip = (pageNum - 1) * limitNum;
     const filter = {};
-    const andConditions = [];
-    if (eventId && mongoose_1.default.Types.ObjectId.isValid(eventId)) {
-        filter.eventId = new mongoose_1.default.Types.ObjectId(eventId);
-    }
+    if (userId)
+        filter.userId = userId;
+    if (eventId)
+        filter.eventId = eventId;
     if (paymentStatus)
         filter.paymentStatus = paymentStatus;
     if (bookingStatus)
         filter.bookingStatus = bookingStatus;
-    const isVendorSelfBookingsQuery = Boolean(user && user.role === 'vendor' && userId && String(userId) === String(user._id));
-    if (!user) {
-        // Public calls are restricted strictly to customer ticket history queried by valid userId
-        if (!userId || !mongoose_1.default.Types.ObjectId.isValid(userId)) {
-            return (0, sendResponse_1.sendResponse)(res, {
-                statusCode: http_status_1.default.UNAUTHORIZED,
-                success: false,
-                message: 'Authentication required',
-                data: null,
-            });
-        }
-        filter.userId = new mongoose_1.default.Types.ObjectId(userId);
-    }
-    else if (user.role === 'user' || isVendorSelfBookingsQuery) {
-        filter.userId = new mongoose_1.default.Types.ObjectId(String(user._id));
-    }
-    else if (user.role === 'vendor') {
-        // Vendors see only bookings for their own events (including deleted events owned by this vendor)
-        const vendorEventIds = yield events_model_1.default.find({ vendorId: user._id }).distinct('_id');
-        const vendorScopeOr = [{ vendorId: user._id }];
-        if (vendorEventIds.length > 0) {
-            vendorScopeOr.push({ eventId: { $in: vendorEventIds } });
-        }
-        andConditions.push({ $or: vendorScopeOr });
-    }
-    else {
-        // Admin sees all platform vendor & admin bookings, with optional filters
-        if (userId && mongoose_1.default.Types.ObjectId.isValid(userId)) {
-            filter.userId = new mongoose_1.default.Types.ObjectId(userId);
-        }
-        if (vendorId && mongoose_1.default.Types.ObjectId.isValid(vendorId)) {
-            const targetVendorId = new mongoose_1.default.Types.ObjectId(vendorId);
-            const targetEventIds = yield events_model_1.default.find({ vendorId: targetVendorId }).distinct('_id');
-            const scopeOr = [{ vendorId: targetVendorId }];
-            if (targetEventIds.length > 0) {
-                scopeOr.push({ eventId: { $in: targetEventIds } });
-            }
-            andConditions.push({ $or: scopeOr });
-        }
-    }
-    const trimmedSearch = typeof search === 'string' ? search.trim() : '';
-    if (trimmedSearch) {
-        const regex = new RegExp(escapeRegex(trimmedSearch), 'i');
-        const eventQuery = { title: regex };
-        if ((user === null || user === void 0 ? void 0 : user.role) === 'vendor' && !isVendorSelfBookingsQuery) {
-            eventQuery.vendorId = user._id;
-        }
-        const matchedEventIds = yield events_model_1.default.find(eventQuery).distinct('_id');
-        const searchOr = [
-            { bookingReference: regex },
-            { eventTitle: regex },
-            { 'eventSnapshot.title': regex },
-            { 'customerDetails.name': regex },
-            { 'customerDetails.email': regex },
-            { 'customerDetails.phone': regex },
-        ];
-        if (matchedEventIds.length > 0) {
-            searchOr.push({ eventId: { $in: matchedEventIds } });
-        }
-        andConditions.push({ $or: searchOr });
-    }
-    if (andConditions.length > 0) {
-        filter.$and = andConditions;
+    // Role-based filtering: Vendors only see bookings for their own events
+    if (user && user.role === 'vendor') {
+        const vendorEvents = yield events_model_1.default.find({ vendorId: user._id }).select('_id');
+        const eventIds = vendorEvents.map(e => e._id);
+        filter.eventId = { $in: eventIds };
     }
     if (startDate || endDate) {
         filter.bookedAt = {};
@@ -398,30 +295,28 @@ const getAllEventBookings = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
         if (endDate)
             filter.bookedAt.$lte = new Date(endDate);
     }
-    const allowedSortFields = new Set(['bookedAt', 'finalAmount', 'createdAt']);
-    const safeSortBy = allowedSortFields.has(sortBy) ? sortBy : 'bookedAt';
-    const sortOptions = {
-        [safeSortBy]: sortOrder === 'asc' ? 1 : -1,
-    };
-    const total = yield event_booking_model_1.EventBooking.countDocuments(filter);
-    const rawBookings = yield event_booking_model_1.EventBooking.find(filter)
+    const sortOptions = {};
+    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
+    const bookings = yield event_booking_model_1.EventBooking.find(filter)
         .populate('userId', 'name email phone')
-        .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses vendorId')
+        .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses')
         .sort(sortOptions)
         .skip(skip)
         .limit(limitNum)
         .lean();
     // Attach matching e-ticket (for pass usage history & QR display) to each booking.
-    const bookingIds = rawBookings.map((b) => b._id);
-    const byBooking = new Map();
+    const bookingIds = bookings.map((b) => b._id);
     if (bookingIds.length > 0) {
         const eTickets = yield event_booking_model_1.EventETicket.find({ bookingId: { $in: bookingIds } })
             .select('bookingId ticketNumber ticketScannerId qrCodeImageUrl isUsed usedAt passUsageHistory generatedAt')
             .lean();
+        const byBooking = new Map();
         eTickets.forEach((t) => byBooking.set(String(t.bookingId), t));
+        bookings.forEach((b) => {
+            b.eTicket = byBooking.get(String(b._id)) || null;
+        });
     }
-    const bookings = rawBookings.map((b) => (Object.assign(Object.assign({}, enrichBookingWithEventFallback(b)), { eTicket: byBooking.get(String(b._id)) || null })));
-    const totalPages = total > 0 ? Math.ceil(total / limitNum) : 0;
+    const total = yield event_booking_model_1.EventBooking.countDocuments(filter);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -431,17 +326,15 @@ const getAllEventBookings = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
             page: pageNum,
             limit: limitNum,
             total,
-            totalPages,
+            totalPages: Math.ceil(total / limitNum),
         },
     });
 }));
 const getEventBookingById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b;
     const { id } = req.params;
-    const user = req.user;
     const booking = yield event_booking_model_1.EventBooking.findById(id)
         .populate('userId', 'name email phone')
-        .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses vendorId');
+        .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses');
     if (!booking) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
@@ -450,34 +343,11 @@ const getEventBookingById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
             data: null,
         });
     }
-    if (user && user.role === 'vendor') {
-        const ownsEvent = yield isBookingOwnedByVendor(booking, user._id);
-        const bookingUserId = String(((_a = booking.userId) === null || _a === void 0 ? void 0 : _a._id) || booking.userId || '');
-        if (!ownsEvent && bookingUserId !== String(user._id)) {
-            return (0, sendResponse_1.sendResponse)(res, {
-                statusCode: http_status_1.default.FORBIDDEN,
-                success: false,
-                message: 'You do not have permission to access this booking',
-                data: null,
-            });
-        }
-    }
-    else if (user && user.role === 'user') {
-        const bookingUserId = String(((_b = booking.userId) === null || _b === void 0 ? void 0 : _b._id) || booking.userId || '');
-        if (bookingUserId !== String(user._id)) {
-            return (0, sendResponse_1.sendResponse)(res, {
-                statusCode: http_status_1.default.FORBIDDEN,
-                success: false,
-                message: 'You do not have permission to access this booking',
-                data: null,
-            });
-        }
-    }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
         message: 'Event booking retrieved successfully',
-        data: enrichBookingWithEventFallback(booking.toObject()),
+        data: booking,
     });
 }));
 const processEventPayment = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
@@ -538,7 +408,6 @@ const processEventPayment = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
 }));
 const cancelEventBooking = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    const user = req.user;
     const booking = yield event_booking_model_1.EventBooking.findById(id);
     if (!booking) {
         return (0, sendResponse_1.sendResponse)(res, {
@@ -547,28 +416,6 @@ const cancelEventBooking = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
             message: 'Event booking not found',
             data: null,
         });
-    }
-    if (user && user.role === 'vendor') {
-        const ownsEvent = yield isBookingOwnedByVendor(booking, user._id);
-        const bookingUserId = String(booking.userId || '');
-        if (!ownsEvent && bookingUserId !== String(user._id)) {
-            return (0, sendResponse_1.sendResponse)(res, {
-                statusCode: http_status_1.default.FORBIDDEN,
-                success: false,
-                message: 'You do not have permission to cancel this booking',
-                data: null,
-            });
-        }
-    }
-    else if (user && user.role === 'user') {
-        if (String(booking.userId || '') !== String(user._id)) {
-            return (0, sendResponse_1.sendResponse)(res, {
-                statusCode: http_status_1.default.FORBIDDEN,
-                success: false,
-                message: 'You do not have permission to cancel this booking',
-                data: null,
-            });
-        }
     }
     if (booking.bookingStatus === 'cancelled') {
         return (0, sendResponse_1.sendResponse)(res, {
@@ -751,7 +598,6 @@ const checkTicketStatus = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
 // Delete event booking
 const deleteEventBooking = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    const user = req.user;
     const booking = yield event_booking_model_1.EventBooking.findById(id);
     if (!booking) {
         return (0, sendResponse_1.sendResponse)(res, {
@@ -760,17 +606,6 @@ const deleteEventBooking = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
             message: 'Event booking not found',
             data: null,
         });
-    }
-    if (user && user.role === 'vendor') {
-        const ownsEvent = yield isBookingOwnedByVendor(booking, user._id);
-        if (!ownsEvent) {
-            return (0, sendResponse_1.sendResponse)(res, {
-                statusCode: http_status_1.default.FORBIDDEN,
-                success: false,
-                message: 'You do not have permission to delete this booking',
-                data: null,
-            });
-        }
     }
     // Delete associated e-tickets
     yield event_booking_model_1.EventETicket.deleteMany({ bookingId: id });

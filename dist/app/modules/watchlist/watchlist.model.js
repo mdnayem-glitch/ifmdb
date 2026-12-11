@@ -38,29 +38,29 @@ const mongoose_1 = __importStar(require("mongoose"));
 const WatchlistSchema = new mongoose_1.Schema({
     userId: {
         type: mongoose_1.Schema.Types.ObjectId,
-        ref: 'User',
+        ref: "User",
         required: true,
-        index: true
+        index: true,
     },
     itemType: {
         type: String,
-        enum: ['watch-video', 'movie', 'event'],
-        required: true
+        enum: ["watch-video", "movie", "event"],
+        required: true,
     },
+    // refPath hata diya: itemType ki values model names nahi hain
     itemId: {
         type: mongoose_1.Schema.Types.ObjectId,
         required: true,
-        refPath: 'itemType'
     },
     addedAt: {
         type: Date,
-        default: Date.now
-    }
+        default: Date.now,
+    },
 }, {
-    timestamps: true
+    timestamps: true,
 });
 // Compound index to ensure unique watchlist items per user
 WatchlistSchema.index({ userId: 1, itemType: 1, itemId: 1 }, { unique: true });
 // Index for faster queries
 WatchlistSchema.index({ userId: 1, addedAt: -1 });
-exports.Watchlist = mongoose_1.default.model('Watchlist', WatchlistSchema);
+exports.Watchlist = mongoose_1.default.model("Watchlist", WatchlistSchema);

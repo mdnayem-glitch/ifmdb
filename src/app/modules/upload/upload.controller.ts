@@ -39,35 +39,6 @@ export const uploadSingleImage = async (
   }
 };
 
-// Upload a single media/track file (subtitle/audio)
-export const uploadMediaFile = async (
-  req: Request,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    if (!req.file) {
-      next(new appError("No file provided", 400));
-      return;
-    }
-
-    res.status(200).json({
-      success: true,
-      statusCode: 200,
-      message: "File uploaded successfully",
-      data: {
-        url: req.file.path,
-        filename: req.file.filename,
-        originalname: req.file.originalname,
-        mimetype: req.file.mimetype,
-        size: req.file.size
-      }
-    });
-  } catch (error) {
-    next(error);
-  }
-};
-
 // Upload multiple images
 export const uploadMultipleImages = async (
   req: Request,

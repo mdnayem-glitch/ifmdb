@@ -14,6 +14,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.WatchVideoController = void 0;
 const http_status_1 = __importDefault(require("http-status"));
+const mongoose_1 = __importDefault(require("mongoose"));
 const crypto_1 = __importDefault(require("crypto"));
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const catchAsync_1 = require("../../utils/catchAsync");
@@ -23,6 +24,118 @@ const notifications_service_1 = __importDefault(require("../notifications/notifi
 const vendor_block_util_1 = require("../vendor/vendor-block.util");
 const videoExpiryScheduler_1 = __importDefault(require("../../schedulers/videoExpiryScheduler"));
 const cloudflare_stream_controller_1 = require("../cloudflare-stream/cloudflare-stream.controller");
+// ==================== HOME FIELD HELPERS ====================
+// Populate config for home page / listing references.
+// "model" must match mongoose.model("<name>") (same as the movies controller).
+const HOME_POPULATE = [
+    { path: "homeSection", model: "SectionDivider" },
+    { path: "homeSectionTitle", model: "SectionTitle" },
+    { path: "PopularGenres", model: "PopularGeners", select: "title img" },
+    { path: "PopularLanguages", model: "PopularLanguage", select: "title img" },
+];
+// Clean incoming home fields: '' -> null for single refs, drop empty ids in arrays
+const normalizeHomeFields = (data) => {
+    for (const key of ["homeSection", "homeSectionTitle"]) {
+        if (key in data) {
+            let v = data[key];
+            if (v && typeof v === "object" && v._id)
+                v = v._id;
+            data[key] = v && mongoose_1.default.isValidObjectId(String(v)) ? String(v) : null;
+        }
+    }
+    for (const key of ["PopularGenres", "PopularLanguages"]) {
+        if (key in data) {
+            const list = Array.isArray(data[key]) ? data[key] : [];
+            const ids = list
+                .map((v) => { var _a, _b; return String((_b = (_a = v === null || v === void 0 ? void 0 : v._id) !== null && _a !== void 0 ? _a : v) !== null && _b !== void 0 ? _b : "").trim(); })
+                .filter((v) => mongoose_1.default.isValidObjectId(v));
+            data[key] = Array.from(new Set(ids));
+        }
+    }
+    if ("sectionType" in data && !data.sectionType) {
+        delete data.sectionType;
+    }
+    if ("order" in data) {
+        if (data.order === null || data.order === undefined || data.order === "") {
+            delete data.order;
+        }
+        else {
+            data.order = Number(data.order);
+        }
+    }
+    if ("homeBanner" in data && data.homeBanner !== undefined) {
+        data.homeBanner = data.homeBanner === true || data.homeBanner === "true";
+    }
+    return data;
+};
+// ==================== FORM DROPDOWN OPTIONS ====================
+// Model names must match mongoose.model("<name>")
+const REF_MODEL_NAMES = {
+    homeSections: "SectionDivider",
+    homeSectionTitles: "SectionTitle",
+    popularGenres: "PopularGeners",
+    popularLanguages: "PopularLanguage",
+};
+// First non-empty string field found on the document is used as the label
+const LABEL_KEYS = [
+    "title",
+    "name",
+    "sectionName",
+    "sectionTitle",
+    "genre",
+    "language",
+    "label",
+];
+const loadRefOptions = (modelName) => __awaiter(void 0, void 0, void 0, function* () {
+    var _a;
+    if (!mongoose_1.default.modelNames().includes(modelName))
+        return [];
+    const Model = mongoose_1.default.model(modelName);
+    const filter = {};
+    if (Model.schema.path("isDeleted"))
+        filter.isDeleted = false;
+    const statusPath = Model.schema.path("status");
+    if ((_a = statusPath === null || statusPath === void 0 ? void 0 : statusPath.enumValues) === null || _a === void 0 ? void 0 : _a.includes("active"))
+        filter.status = "active";
+    const docs = yield Model.find(filter).sort({ createdAt: -1 }).lean();
+    const options = docs.map((d) => {
+        const key = LABEL_KEYS.find((k) => typeof d[k] === "string" && d[k].trim() !== "");
+        return { value: String(d._id), label: key ? d[key] : String(d._id) };
+    });
+    // Show each title once
+    const seen = new Set();
+    return options.filter((o) => {
+        const name = o.label.trim().toLowerCase();
+        if (seen.has(name))
+            return false;
+        seen.add(name);
+        return true;
+    });
+});
+// One call -> every home/listing dropdown needed on the Add / Edit video form
+const getWatchVideoFormOptions = (0, catchAsync_1.catchAsync)((_req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    const [homeSection, homeSectionTitle, PopularGenres, PopularLanguages] = yield Promise.all([
+        loadRefOptions(REF_MODEL_NAMES.homeSections),
+        loadRefOptions(REF_MODEL_NAMES.homeSectionTitles),
+        loadRefOptions(REF_MODEL_NAMES.popularGenres),
+        loadRefOptions(REF_MODEL_NAMES.popularLanguages),
+    ]);
+    return (0, sendResponse_1.sendResponse)(res, {
+        statusCode: http_status_1.default.OK,
+        success: true,
+        message: "Watch video form options retrieved successfully",
+        data: {
+            homeSection,
+            homeSectionTitle,
+            PopularGenres,
+            PopularLanguages,
+            sectionType: [
+                { value: "vertical", label: "vertical" },
+                { value: "horizontal", label: "horizontal" },
+            ],
+        },
+    });
+}));
 // ==================== DEEP LINK REDIRECT ====================
 /**
  * Handle deep link redirects for mobile app
@@ -30,9 +143,9 @@ const cloudflare_stream_controller_1 = require("../cloudflare-stream/cloudflare-
  */
 const handleDeepLinkRedirect = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id: videoId } = req.query;
-    const userAgent = req.headers['user-agent'] || '';
+    const userAgent = req.headers["user-agent"] || "";
     if (!videoId) {
-        return res.redirect('/');
+        return res.redirect("/");
     }
     // Detect platform
     const isAndroid = /android/i.test(userAgent);
@@ -40,7 +153,7 @@ const handleDeepLinkRedirect = (0, catchAsync_1.catchAsync)((req, res) => __awai
     // Check if video exists
     const video = yield watch_videos_model_1.WatchVideo.findById(videoId);
     if (!video) {
-        return res.redirect('/');
+        return res.redirect("/");
     }
     // For mobile platforms, redirect to smart redirect page
     if (isAndroid || isIOS) {
@@ -59,7 +172,7 @@ const createChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.BAD_REQUEST,
             success: false,
-            message: 'Channel name already exists',
+            message: "Channel name already exists",
             data: null,
         });
     }
@@ -67,94 +180,97 @@ const createChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
     const payload = Object.assign({}, channelData);
     // Prevent spoofing ownership from client
     payload.ownerId = user._id;
-    payload.ownerType = user.role === 'admin' ? 'admin' : 'vendor';
+    payload.ownerType = user.role === "admin" ? "admin" : "vendor";
     // Vendors cannot self-verify channels
-    if (user.role === 'vendor') {
+    if (user.role === "vendor") {
         payload.isVerified = false;
     }
     const newChannel = yield watch_videos_model_1.Channel.create(payload);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
-        message: 'Channel created successfully',
+        message: "Channel created successfully",
         data: newChannel,
     });
 }));
 // Get All Channels
 const getAllChannels = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
-    const { page = 1, limit = 10, search, isActive, isVerified, sortBy = 'subscriberCount', sortOrder = 'desc' } = req.query;
+    const { page = 1, limit = 10, search, isActive, isVerified, sortBy = "subscriberCount", sortOrder = "desc", } = req.query;
     const query = {};
     // Vendor sees only their own channels; admin sees all channels
-    if (user && user.role === 'vendor') {
+    if (user && user.role === "vendor") {
         query.ownerId = user._id;
     }
     if (search) {
         query.$text = { $search: search };
     }
     if (isActive !== undefined) {
-        query.isActive = isActive === 'true';
+        query.isActive = isActive === "true";
     }
     if (isVerified !== undefined) {
-        query.isVerified = isVerified === 'true';
+        query.isVerified = isVerified === "true";
     }
     const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
+    sortOptions[sortBy] = sortOrder === "desc" ? -1 : 1;
     const skip = (Number(page) - 1) * Number(limit);
     const [channels, total] = yield Promise.all([
         watch_videos_model_1.Channel.find(query)
-            .populate('ownerId', 'name email')
+            .populate("ownerId", "name email")
             .sort(sortOptions)
             .skip(skip)
             .limit(Number(limit)),
-        watch_videos_model_1.Channel.countDocuments(query)
+        watch_videos_model_1.Channel.countDocuments(query),
     ]);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Channels retrieved successfully',
+        message: "Channels retrieved successfully",
         data: channels,
         meta: {
             page: Number(page),
             limit: Number(limit),
             total,
-            totalPages: Math.ceil(total / Number(limit))
-        }
+            totalPages: Math.ceil(total / Number(limit)),
+        },
     });
 }));
 // Get Channel by ID
 const getChannelById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
     const { id } = req.params;
-    const channel = yield watch_videos_model_1.Channel.findById(id).populate('ownerId', 'name email');
+    const channel = yield watch_videos_model_1.Channel.findById(id).populate("ownerId", "name email");
     if (!channel) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Channel not found',
+            message: "Channel not found",
             data: null,
         });
     }
     // Vendors can only access their own channel
-    if (user && user.role === 'vendor' && channel.ownerId && channel.ownerId.toString() !== user._id.toString()) {
+    if (user &&
+        user.role === "vendor" &&
+        channel.ownerId &&
+        channel.ownerId.toString() !== user._id.toString()) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.FORBIDDEN,
             success: false,
-            message: 'You are not allowed to access this channel',
+            message: "You are not allowed to access this channel",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Channel retrieved successfully',
+        message: "Channel retrieved successfully",
         data: channel,
     });
 }));
@@ -167,7 +283,7 @@ const updateChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
@@ -176,16 +292,17 @@ const updateChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Channel not found',
+            message: "Channel not found",
             data: null,
         });
     }
     // Vendors can only update their own channels
-    if (user.role === 'vendor' && existing.ownerId.toString() !== user._id.toString()) {
+    if (user.role === "vendor" &&
+        existing.ownerId.toString() !== user._id.toString()) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.FORBIDDEN,
             success: false,
-            message: 'You are not allowed to update this channel',
+            message: "You are not allowed to update this channel",
             data: null,
         });
     }
@@ -193,22 +310,24 @@ const updateChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
     delete updateData.ownerId;
     delete updateData.ownerType;
     // Vendors cannot set verified
-    if (user.role === 'vendor') {
+    if (user.role === "vendor") {
         delete updateData.isVerified;
     }
-    const channel = yield watch_videos_model_1.Channel.findByIdAndUpdate(id, updateData, { new: true });
+    const channel = yield watch_videos_model_1.Channel.findByIdAndUpdate(id, updateData, {
+        new: true,
+    });
     if (!channel) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Channel not found',
+            message: "Channel not found",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Channel updated successfully',
+        message: "Channel updated successfully",
         data: channel,
     });
 }));
@@ -220,7 +339,7 @@ const deleteChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
@@ -229,16 +348,17 @@ const deleteChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Channel not found',
+            message: "Channel not found",
             data: null,
         });
     }
     // Vendors can only delete their own channels
-    if (user.role === 'vendor' && existing.ownerId.toString() !== user._id.toString()) {
+    if (user.role === "vendor" &&
+        existing.ownerId.toString() !== user._id.toString()) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.FORBIDDEN,
             success: false,
-            message: 'You are not allowed to delete this channel',
+            message: "You are not allowed to delete this channel",
             data: null,
         });
     }
@@ -247,14 +367,14 @@ const deleteChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Channel not found',
+            message: "Channel not found",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Channel deleted successfully',
+        message: "Channel deleted successfully",
         data: channel,
     });
 }));
@@ -266,7 +386,7 @@ const subscribeToChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
@@ -276,25 +396,32 @@ const subscribeToChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Channel not found',
+            message: "Channel not found",
             data: null,
         });
     }
-    const existingSubscription = yield watch_videos_model_1.ChannelSubscription.findOne({ channelId, userId });
+    const existingSubscription = yield watch_videos_model_1.ChannelSubscription.findOne({
+        channelId,
+        userId,
+    });
     if (existingSubscription) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.BAD_REQUEST,
             success: false,
-            message: 'Already subscribed to this channel',
+            message: "Already subscribed to this channel",
             data: null,
         });
     }
-    const subscription = yield watch_videos_model_1.ChannelSubscription.create({ channelId, userId, isNotificationEnabled: true });
+    const subscription = yield watch_videos_model_1.ChannelSubscription.create({
+        channelId,
+        userId,
+        isNotificationEnabled: true,
+    });
     yield watch_videos_model_1.Channel.findByIdAndUpdate(channelId, { $inc: { subscriberCount: 1 } });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
-        message: 'Subscribed successfully',
+        message: "Subscribed successfully",
         data: subscription,
     });
 }));
@@ -306,25 +433,30 @@ const unsubscribeFromChannel = (0, catchAsync_1.catchAsync)((req, res) => __awai
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
     const userId = user._id;
-    const subscription = yield watch_videos_model_1.ChannelSubscription.findOneAndDelete({ channelId, userId });
+    const subscription = yield watch_videos_model_1.ChannelSubscription.findOneAndDelete({
+        channelId,
+        userId,
+    });
     if (!subscription) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Subscription not found',
+            message: "Subscription not found",
             data: null,
         });
     }
-    yield watch_videos_model_1.Channel.findByIdAndUpdate(channelId, { $inc: { subscriberCount: -1 } });
+    yield watch_videos_model_1.Channel.findByIdAndUpdate(channelId, {
+        $inc: { subscriberCount: -1 },
+    });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Unsubscribed successfully',
+        message: "Unsubscribed successfully",
         data: null,
     });
 }));
@@ -337,7 +469,7 @@ const toggleNotification = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
@@ -347,14 +479,14 @@ const toggleNotification = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Subscription not found',
+            message: "Subscription not found",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: `Notifications ${isNotificationEnabled ? 'enabled' : 'disabled'} successfully`,
+        message: `Notifications ${isNotificationEnabled ? "enabled" : "disabled"} successfully`,
         data: subscription,
     });
 }));
@@ -366,7 +498,7 @@ const checkSubscription = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
@@ -375,10 +507,10 @@ const checkSubscription = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Subscription status retrieved',
+        message: "Subscription status retrieved",
         data: {
             isSubscribed: !!subscription,
-            isNotificationEnabled: (subscription === null || subscription === void 0 ? void 0 : subscription.isNotificationEnabled) || false
+            isNotificationEnabled: (subscription === null || subscription === void 0 ? void 0 : subscription.isNotificationEnabled) || false,
         },
     });
 }));
@@ -389,46 +521,49 @@ const getUserSubscriptions = (0, catchAsync_1.catchAsync)((req, res) => __awaite
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Unauthorized',
+            message: "Unauthorized",
             data: null,
         });
     }
     const userId = user._id;
     const subscriptions = yield watch_videos_model_1.ChannelSubscription.find({ userId })
-        .populate('channelId')
+        .populate("channelId")
         .sort({ createdAt: -1 });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'User subscriptions retrieved',
-        data: subscriptions.map(sub => sub.channelId),
+        message: "User subscriptions retrieved",
+        data: subscriptions.map((sub) => sub.channelId),
     });
 }));
 // ==================== WATCH VIDEO CONTROLLERS ====================
 // Create Watch Video
 const createWatchVideo = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const videoData = req.body;
+    const videoData = normalizeHomeFields(Object.assign({}, req.body));
     // Verify channel exists
     const channel = yield watch_videos_model_1.Channel.findById(videoData.channelId);
     if (!channel || !channel.isActive) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Channel not found',
+            message: "Channel not found",
             data: null,
         });
     }
     // Calculate total episodes for series
-    if (videoData.videoType === 'series' && videoData.seasons) {
+    if (videoData.videoType === "series" && videoData.seasons) {
         videoData.totalEpisodes = videoData.seasons.reduce((total, season) => { var _a; return total + (((_a = season.episodes) === null || _a === void 0 ? void 0 : _a.length) || 0); }, 0);
     }
     const newVideo = yield watch_videos_model_1.WatchVideo.create(videoData);
+    // Populate home references so the response contains full objects
+    yield newVideo.populate(HOME_POPULATE);
     // Auto-trigger Cloudflare MP4 download generation so the download URL is ready for users.
     // Extract UID from stored field or from the iframe videoUrl.
-    const cfUid = videoData.cloudflareVideoUid || (() => {
-        const m = (videoData.videoUrl || '').match(/cloudflarestream\.com\/([a-f0-9]+)\//i);
-        return m ? m[1] : '';
-    })();
+    const cfUid = videoData.cloudflareVideoUid ||
+        (() => {
+            const m = (videoData.videoUrl || "").match(/cloudflarestream\.com\/([a-f0-9]+)\//i);
+            return m ? m[1] : "";
+        })();
     if (cfUid) {
         // Fire-and-forget — don't await so video creation isn't delayed
         (0, cloudflare_stream_controller_1.triggerCloudflareDownload)(cfUid).catch(() => { });
@@ -440,32 +575,34 @@ const createWatchVideo = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(vo
             channelName: channel.name,
             videoId: newVideo._id,
             videoTitle: newVideo.title,
-            thumbnailUrl: newVideo.thumbnailUrl
+            thumbnailUrl: newVideo.thumbnailUrl,
         });
     }
     catch (notifError) {
-        console.error('Error sending notifications:', notifError);
+        console.error("Error sending notifications:", notifError);
         // Don't fail the video creation if notifications fail
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
-        message: 'Video created successfully',
+        message: "Video created successfully",
         data: newVideo,
     });
 }));
 // Get All Watch Videos
 const getAllWatchVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
-    const { page = 1, limit = 10, search, category, categoryId, channelId, videoType, genre, language, status, isFree, isFeatured, minPrice, maxPrice, sortBy = 'createdAt', sortOrder = 'desc', uploadedBy } = req.query;
-    const isAdmin = user && user.role === 'admin';
-    const isVendor = user && user.role === 'vendor';
+    const { page = 1, limit = 10, search, category, categoryId, channelId, videoType, genre, language, status, isFree, isFeatured, minPrice, maxPrice, sortBy = "createdAt", sortOrder = "desc", uploadedBy, 
+    // Home page / listing filters
+    homeSection, homeSectionTitle, popularGenre, popularLanguage, sectionType, homeBanner, } = req.query;
+    const isAdmin = user && user.role === "admin";
+    const isVendor = user && user.role === "vendor";
     const isAdminOrVendor = isAdmin || isVendor;
     // Admin sees ALL videos (active + inactive), vendor sees only their own channel's videos (all statuses), public sees only active
     const query = isAdmin ? {} : { isActive: true };
     // Vendor sees only videos belonging to their channels (all statuses, active + inactive)
     if (isVendor) {
-        const vendorChannelIds = yield watch_videos_model_1.Channel.find({ ownerId: user._id }).distinct('_id');
+        const vendorChannelIds = yield watch_videos_model_1.Channel.find({ ownerId: user._id }).distinct("_id");
         query.channelId = { $in: vendorChannelIds };
         delete query.isActive;
     }
@@ -478,9 +615,9 @@ const getAllWatchVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
                 isScheduled: true,
                 $and: [
                     { $or: [{ visibleFrom: null }, { visibleFrom: { $lte: now } }] },
-                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] }
-                ]
-            }
+                    { $or: [{ visibleUntil: null }, { visibleUntil: { $gt: now } }] },
+                ],
+            },
         ];
     }
     if (search) {
@@ -501,11 +638,27 @@ const getAllWatchVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     if (status)
         query.status = status;
     if (isFree !== undefined)
-        query.isFree = isFree === 'true';
+        query.isFree = isFree === "true";
     if (isFeatured !== undefined)
-        query.isFeatured = isFeatured === 'true';
-    if (uploadedBy && (!user || user.role !== 'vendor'))
+        query.isFeatured = isFeatured === "true";
+    if (uploadedBy && (!user || user.role !== "vendor"))
         query.uploadedBy = uploadedBy;
+    // Home page / listing filters (reference filters only when they are real ids)
+    if (typeof homeSection === "string" && mongoose_1.default.isValidObjectId(homeSection))
+        query.homeSection = homeSection;
+    if (typeof homeSectionTitle === "string" &&
+        mongoose_1.default.isValidObjectId(homeSectionTitle))
+        query.homeSectionTitle = homeSectionTitle;
+    if (typeof popularGenre === "string" &&
+        mongoose_1.default.isValidObjectId(popularGenre))
+        query.PopularGenres = { $in: [popularGenre] };
+    if (typeof popularLanguage === "string" &&
+        mongoose_1.default.isValidObjectId(popularLanguage))
+        query.PopularLanguages = { $in: [popularLanguage] };
+    if (sectionType)
+        query.sectionType = sectionType;
+    if (homeBanner !== undefined)
+        query.homeBanner = homeBanner === "true";
     // Hide videos uploaded by blocked vendors (public only). Admin-uploaded videos
     // (uploadedByType === 'admin') pass through because their uploader is not in
     // the blocked list. We apply this AFTER the explicit `uploadedBy` filter so
@@ -513,7 +666,7 @@ const getAllWatchVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     if (!isAdminOrVendor) {
         const blockedVendorIds = yield (0, vendor_block_util_1.getBlockedVendorUserIds)();
         if (blockedVendorIds.length > 0) {
-            if (query.uploadedBy && typeof query.uploadedBy === 'string') {
+            if (query.uploadedBy && typeof query.uploadedBy === "string") {
                 // Requested a specific uploader — if blocked, force empty result set.
                 if (blockedVendorIds.some((bid) => String(bid) === String(query.uploadedBy))) {
                     query._id = null;
@@ -532,16 +685,17 @@ const getAllWatchVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
             query.defaultPrice.$lte = Number(maxPrice);
     }
     const sortOptions = {};
-    sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
+    sortOptions[sortBy] = sortOrder === "desc" ? -1 : 1;
     const skip = (Number(page) - 1) * Number(limit);
     const [videos, total] = yield Promise.all([
         watch_videos_model_1.WatchVideo.find(query)
-            .populate('channelId', 'name logoUrl isVerified')
-            .populate('categoryId', 'name')
+            .populate("channelId", "name logoUrl isVerified")
+            .populate("categoryId", "name")
+            .populate(HOME_POPULATE)
             .sort(sortOptions)
             .skip(skip)
             .limit(Number(limit)),
-        watch_videos_model_1.WatchVideo.countDocuments(query)
+        watch_videos_model_1.WatchVideo.countDocuments(query),
     ]);
     // Strip sensitive video URLs from list response for public users
     const responseVideos = isAdminOrVendor
@@ -556,14 +710,14 @@ const getAllWatchVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Videos retrieved successfully',
+        message: "Videos retrieved successfully",
         data: responseVideos,
         meta: {
             page: Number(page),
             limit: Number(limit),
             total,
-            totalPages: Math.ceil(total / Number(limit))
-        }
+            totalPages: Math.ceil(total / Number(limit)),
+        },
     });
 }));
 // Get Watch Video by ID
@@ -571,19 +725,22 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     const { id } = req.params;
     const { countryCode } = req.query;
     const user = req.user;
-    const isAdminOrVendor = user && (user.role === 'admin' || user.role === 'vendor');
+    const isAdminOrVendor = user && (user.role === "admin" || user.role === "vendor");
     // Handle userId - filter out 'null', 'undefined', or empty strings
-    const userId = req.query.userId && req.query.userId !== 'null' && req.query.userId !== 'undefined'
+    const userId = req.query.userId &&
+        req.query.userId !== "null" &&
+        req.query.userId !== "undefined"
         ? req.query.userId
-        : ((user === null || user === void 0 ? void 0 : user._id) || null);
+        : (user === null || user === void 0 ? void 0 : user._id) || null;
     const video = yield watch_videos_model_1.WatchVideo.findById(id)
-        .populate('channelId', 'name logoUrl bannerUrl isVerified subscriberCount description')
-        .populate('categoryId', 'name');
+        .populate("channelId", "name logoUrl bannerUrl isVerified subscriberCount description")
+        .populate("categoryId", "name")
+        .populate(HOME_POPULATE);
     if (!video || (!isAdminOrVendor && !video.isActive)) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Video not found',
+            message: "Video not found",
             data: null,
         });
     }
@@ -591,8 +748,12 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     const videoData = video;
     if (videoData.isScheduled) {
         const now = new Date();
-        const visibleFrom = videoData.visibleFrom ? new Date(videoData.visibleFrom) : null;
-        const visibleUntil = videoData.visibleUntil ? new Date(videoData.visibleUntil) : null;
+        const visibleFrom = videoData.visibleFrom
+            ? new Date(videoData.visibleFrom)
+            : null;
+        const visibleUntil = videoData.visibleUntil
+            ? new Date(videoData.visibleUntil)
+            : null;
         // Check if video is not yet visible
         if (visibleFrom && now < visibleFrom) {
             return (0, sendResponse_1.sendResponse)(res, {
@@ -607,14 +768,14 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
             return (0, sendResponse_1.sendResponse)(res, {
                 statusCode: http_status_1.default.GONE,
                 success: false,
-                message: 'This video is no longer available',
+                message: "This video is no longer available",
                 data: { expiredAt: visibleUntil },
             });
         }
     }
     // Get price based on country
     let price = video.defaultPrice;
-    let currency = 'INR';
+    let currency = "INR";
     if (countryCode && video.countryPricing && video.countryPricing.length > 0) {
         const countryPrice = video.countryPricing.find((cp) => cp.countryCode === countryCode && cp.isActive);
         if (countryPrice) {
@@ -629,22 +790,21 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
         const purchase = yield watch_videos_model_1.VideoPurchase.findOne({
             userId,
             videoId: id,
-            paymentStatus: 'completed',
-            $or: [
-                { expiresAt: null },
-                { expiresAt: { $gt: new Date() } }
-            ]
+            paymentStatus: "completed",
+            $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
         });
         hasPurchased = !!purchase;
         const subscription = yield watch_videos_model_1.ChannelSubscription.findOne({
             userId,
-            channelId: video.channelId._id
+            channelId: video.channelId._id,
         });
         isSubscribed = !!subscription;
     }
     // Increment view count
     yield watch_videos_model_1.WatchVideo.findByIdAndUpdate(id, { $inc: { viewCount: 1 } });
-    yield watch_videos_model_1.Channel.findByIdAndUpdate(video.channelId._id, { $inc: { totalViews: 1 } });
+    yield watch_videos_model_1.Channel.findByIdAndUpdate(video.channelId._id, {
+        $inc: { totalViews: 1 },
+    });
     // SECURITY: Hide video URLs for paid content that user hasn't purchased
     // Users must use the /stream endpoint to get secure, time-limited URLs
     // Admin and vendor users always get full video URLs (needed for edit/manage)
@@ -663,16 +823,20 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
             console.log(`[WatchVideo] Extracted Cloudflare UID from videoUrl: ${resolvedCloudflareUid}`);
         }
     }
-    console.log(`[WatchVideo] canWatch=${canWatch}, isAdminOrVendor=${isAdminOrVendor}, resolvedCloudflareUid=${resolvedCloudflareUid}, cloudflareCustomerCode=${cloudflareCustomerCode ? 'set' : 'NOT SET'}`);
-    if ((canWatch || isAdminOrVendor) && resolvedCloudflareUid && cloudflareCustomerCode) {
+    console.log(`[WatchVideo] canWatch=${canWatch}, isAdminOrVendor=${isAdminOrVendor}, resolvedCloudflareUid=${resolvedCloudflareUid}, cloudflareCustomerCode=${cloudflareCustomerCode ? "set" : "NOT SET"}`);
+    if ((canWatch || isAdminOrVendor) &&
+        resolvedCloudflareUid &&
+        cloudflareCustomerCode) {
         downloadUrl = `https://customer-${cloudflareCustomerCode}.cloudflarestream.com/${resolvedCloudflareUid}/downloads/default.mp4`;
         console.log(`[WatchVideo] downloadUrl generated: ${downloadUrl}`);
     }
     else {
-        console.log(`[WatchVideo] downloadUrl NOT generated — missing: ${!resolvedCloudflareUid ? 'cloudflareUid' : ''} ${!cloudflareCustomerCode ? 'CLOUDFLARE_STREAM_CUSTOMER_CODE env var' : ''}`);
+        console.log(`[WatchVideo] downloadUrl NOT generated — missing: ${!resolvedCloudflareUid ? "cloudflareUid" : ""} ${!cloudflareCustomerCode ? "CLOUDFLARE_STREAM_CUSTOMER_CODE env var" : ""}`);
     }
     // Build per-episode downloadUrls for series (only when user can watch or is admin/vendor)
-    if (videoObj.seasons && (canWatch || isAdminOrVendor) && cloudflareCustomerCode) {
+    if (videoObj.seasons &&
+        (canWatch || isAdminOrVendor) &&
+        cloudflareCustomerCode) {
         videoObj.seasons = videoObj.seasons.map((season) => {
             var _a;
             return (Object.assign(Object.assign({}, season), { episodes: (_a = season.episodes) === null || _a === void 0 ? void 0 : _a.map((ep) => {
@@ -682,7 +846,9 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
                         if (epMatch)
                             epUid = epMatch[1];
                     }
-                    return Object.assign(Object.assign({}, ep), { downloadUrl: epUid ? `https://customer-${cloudflareCustomerCode}.cloudflarestream.com/${epUid}/downloads/default.mp4` : null });
+                    return Object.assign(Object.assign({}, ep), { downloadUrl: epUid
+                            ? `https://customer-${cloudflareCustomerCode}.cloudflarestream.com/${epUid}/downloads/default.mp4`
+                            : null });
                 }) }));
         });
     }
@@ -701,7 +867,7 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Video retrieved successfully',
+        message: "Video retrieved successfully",
         data: Object.assign(Object.assign({}, videoObj), { userPrice: price, userCurrency: currency, hasPurchased,
             isSubscribed,
             canWatch,
@@ -713,12 +879,22 @@ const getWatchVideoById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
 // Update Watch Video
 const updateWatchVideo = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    const updateData = Object.assign({}, req.body);
+    const updateData = normalizeHomeFields(Object.assign({}, req.body));
     // Protect critical media fields from being accidentally wiped
     // Only update these fields if a non-empty value is explicitly provided
-    const protectedMediaFields = ['videoUrl', 'trailerUrl', 'thumbnailUrl', 'posterUrl', 'cloudflareVideoUid', 'cloudflareTrailerUid'];
+    const protectedMediaFields = [
+        "videoUrl",
+        "trailerUrl",
+        "thumbnailUrl",
+        "posterUrl",
+        "cloudflareVideoUid",
+        "cloudflareTrailerUid",
+    ];
     for (const field of protectedMediaFields) {
-        if (field in updateData && (updateData[field] === null || updateData[field] === undefined || updateData[field] === '')) {
+        if (field in updateData &&
+            (updateData[field] === null ||
+                updateData[field] === undefined ||
+                updateData[field] === "")) {
             delete updateData[field];
         }
     }
@@ -726,23 +902,24 @@ const updateWatchVideo = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(vo
     if (updateData.seasons) {
         updateData.totalEpisodes = updateData.seasons.reduce((total, season) => { var _a; return total + (((_a = season.episodes) === null || _a === void 0 ? void 0 : _a.length) || 0); }, 0);
     }
-    const video = yield watch_videos_model_1.WatchVideo.findByIdAndUpdate(id, updateData, { new: true });
+    const video = yield watch_videos_model_1.WatchVideo.findByIdAndUpdate(id, updateData, {
+        new: true,
+    }).populate(HOME_POPULATE);
     if (!video) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Video not found',
+            message: "Video not found",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Video updated successfully',
+        message: "Video updated successfully",
         data: video,
     });
 }));
-// Delete Watch Video
 // Delete Watch Video (hard delete)
 const deleteWatchVideo = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
@@ -751,14 +928,14 @@ const deleteWatchVideo = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(vo
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Video not found',
+            message: "Video not found",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Video deleted successfully',
+        message: "Video deleted successfully",
         data: video,
     });
 }));
@@ -767,16 +944,17 @@ const getFeaturedVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     const { limit = 10 } = req.query;
     const videos = yield watch_videos_model_1.WatchVideo.find({
         isActive: true,
-        status: 'published',
-        isFeatured: true
+        status: "published",
+        isFeatured: true,
     })
-        .populate('channelId', 'name logoUrl isVerified')
+        .populate("channelId", "name logoUrl isVerified")
+        .populate(HOME_POPULATE)
         .sort({ viewCount: -1 })
         .limit(Number(limit));
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Featured videos retrieved',
+        message: "Featured videos retrieved",
         data: videos,
     });
 }));
@@ -788,16 +966,17 @@ const getTrendingVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     weekAgo.setDate(weekAgo.getDate() - 7);
     const videos = yield watch_videos_model_1.WatchVideo.find({
         isActive: true,
-        status: 'published',
-        updatedAt: { $gte: weekAgo }
+        status: "published",
+        updatedAt: { $gte: weekAgo },
     })
-        .populate('channelId', 'name logoUrl isVerified')
+        .populate("channelId", "name logoUrl isVerified")
+        .populate(HOME_POPULATE)
         .sort({ viewCount: -1 })
         .limit(Number(limit));
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Trending videos retrieved',
+        message: "Trending videos retrieved",
         data: videos,
     });
 }));
@@ -810,28 +989,29 @@ const getVideosByChannel = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
         watch_videos_model_1.WatchVideo.find({
             channelId,
             isActive: true,
-            status: 'published'
+            status: "published",
         })
+            .populate(HOME_POPULATE)
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(Number(limit)),
         watch_videos_model_1.WatchVideo.countDocuments({
             channelId,
             isActive: true,
-            status: 'published'
-        })
+            status: "published",
+        }),
     ]);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Channel videos retrieved',
+        message: "Channel videos retrieved",
         data: videos,
         meta: {
             page: Number(page),
             limit: Number(limit),
             total,
-            totalPages: Math.ceil(total / Number(limit))
-        }
+            totalPages: Math.ceil(total / Number(limit)),
+        },
     });
 }));
 // Get Recommended Videos
@@ -839,7 +1019,7 @@ const getRecommendedVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaite
     const { videoId, limit = 10 } = req.query;
     let query = {
         isActive: true,
-        status: 'published'
+        status: "published",
     };
     if (videoId) {
         const currentVideo = yield watch_videos_model_1.WatchVideo.findById(videoId);
@@ -847,19 +1027,20 @@ const getRecommendedVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaite
             query.$or = [
                 { genres: { $in: currentVideo.genres } },
                 { category: currentVideo.category },
-                { channelId: currentVideo.channelId }
+                { channelId: currentVideo.channelId },
             ];
             query._id = { $ne: videoId };
         }
     }
     const videos = yield watch_videos_model_1.WatchVideo.find(query)
-        .populate('channelId', 'name logoUrl isVerified')
+        .populate("channelId", "name logoUrl isVerified")
+        .populate(HOME_POPULATE)
         .sort({ viewCount: -1, averageRating: -1 })
         .limit(Number(limit));
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Recommended videos retrieved',
+        message: "Recommended videos retrieved",
         data: videos,
     });
 }));
@@ -870,11 +1051,11 @@ const addEpisode = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, 
     const { videoId, seasonNumber } = req.params;
     const episodeData = req.body;
     const video = yield watch_videos_model_1.WatchVideo.findById(videoId);
-    if (!video || video.videoType !== 'series') {
+    if (!video || video.videoType !== "series") {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.BAD_REQUEST,
             success: false,
-            message: 'Video not found or not a series',
+            message: "Video not found or not a series",
             data: null,
         });
     }
@@ -883,17 +1064,18 @@ const addEpisode = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Season not found',
+            message: "Season not found",
             data: null,
         });
     }
     video.seasons[seasonIndex].episodes.push(episodeData);
     video.totalEpisodes = video.seasons.reduce((total, season) => total + season.episodes.length, 0);
     yield video.save();
+    yield video.populate(HOME_POPULATE);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
-        message: 'Episode added successfully',
+        message: "Episode added successfully",
         data: video,
     });
 }));
@@ -902,11 +1084,11 @@ const addSeason = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, v
     const { videoId } = req.params;
     const seasonData = req.body;
     const video = yield watch_videos_model_1.WatchVideo.findById(videoId);
-    if (!video || video.videoType !== 'series') {
+    if (!video || video.videoType !== "series") {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.BAD_REQUEST,
             success: false,
-            message: 'Video not found or not a series',
+            message: "Video not found or not a series",
             data: null,
         });
     }
@@ -914,10 +1096,11 @@ const addSeason = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, v
         video.seasons = [];
     video.seasons.push(seasonData);
     yield video.save();
+    yield video.populate(HOME_POPULATE);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
-        message: 'Season added successfully',
+        message: "Season added successfully",
         data: video,
     });
 }));
@@ -926,24 +1109,26 @@ const addSeason = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, v
 const createCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const categoryData = Object.assign({}, req.body);
     // Clean up empty string values that should be null or undefined
-    if (categoryData.parentId === '' || categoryData.parentId === null) {
+    if (categoryData.parentId === "" || categoryData.parentId === null) {
         delete categoryData.parentId;
     }
-    if (categoryData.imageUrl === '') {
+    if (categoryData.imageUrl === "") {
         delete categoryData.imageUrl;
     }
-    if (categoryData.iconUrl === '') {
+    if (categoryData.iconUrl === "") {
         delete categoryData.iconUrl;
     }
-    if (categoryData.description === '') {
+    if (categoryData.description === "") {
         delete categoryData.description;
     }
-    const existingCategory = yield watch_videos_model_1.WatchVideoCategory.findOne({ name: categoryData.name });
+    const existingCategory = yield watch_videos_model_1.WatchVideoCategory.findOne({
+        name: categoryData.name,
+    });
     if (existingCategory) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.BAD_REQUEST,
             success: false,
-            message: 'Category already exists',
+            message: "Category already exists",
             data: null,
         });
     }
@@ -951,18 +1136,20 @@ const createCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
-        message: 'Category created successfully',
+        message: "Category created successfully",
         data: category,
     });
 }));
 // Get All Categories
 const getAllCategories = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const categories = yield watch_videos_model_1.WatchVideoCategory.find({ isActive: true })
-        .sort({ order: 1, name: 1 });
+    const categories = yield watch_videos_model_1.WatchVideoCategory.find({ isActive: true }).sort({
+        order: 1,
+        name: 1,
+    });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Categories retrieved successfully',
+        message: "Categories retrieved successfully",
         data: categories,
     });
 }));
@@ -971,28 +1158,30 @@ const updateCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void
     const { id } = req.params;
     const updateData = Object.assign({}, req.body);
     // Clean up empty string values that should be null or undefined
-    if (updateData.parentId === '' || updateData.parentId === null) {
+    if (updateData.parentId === "" || updateData.parentId === null) {
         updateData.parentId = null; // Set to null to clear the parent
     }
-    if (updateData.imageUrl === '') {
+    if (updateData.imageUrl === "") {
         delete updateData.imageUrl;
     }
-    if (updateData.iconUrl === '') {
+    if (updateData.iconUrl === "") {
         delete updateData.iconUrl;
     }
-    const category = yield watch_videos_model_1.WatchVideoCategory.findByIdAndUpdate(id, updateData, { new: true });
+    const category = yield watch_videos_model_1.WatchVideoCategory.findByIdAndUpdate(id, updateData, {
+        new: true,
+    });
     if (!category) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Category not found',
+            message: "Category not found",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Category updated successfully',
+        message: "Category updated successfully",
         data: category,
     });
 }));
@@ -1004,14 +1193,14 @@ const deleteCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Category not found',
+            message: "Category not found",
             data: null,
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Category deleted successfully',
+        message: "Category deleted successfully",
         data: category,
     });
 }));
@@ -1024,14 +1213,14 @@ const addReview = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, v
     const hasPurchased = yield watch_videos_model_1.VideoPurchase.findOne({
         userId,
         videoId,
-        paymentStatus: 'completed'
+        paymentStatus: "completed",
     });
     const video = yield watch_videos_model_1.WatchVideo.findById(videoId);
     if (!video) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Video not found',
+            message: "Video not found",
             data: null,
         });
     }
@@ -1042,12 +1231,12 @@ const addReview = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, v
     const avgRating = allReviews.reduce((sum, r) => sum + r.rating, 0) / allReviews.length;
     yield watch_videos_model_1.WatchVideo.findByIdAndUpdate(videoId, {
         averageRating: avgRating,
-        totalRatings: allReviews.length
+        totalRatings: allReviews.length,
     });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Review submitted successfully',
+        message: "Review submitted successfully",
         data: review,
     });
 }));
@@ -1058,23 +1247,23 @@ const getVideoReviews = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
     const skip = (Number(page) - 1) * Number(limit);
     const [reviews, total] = yield Promise.all([
         watch_videos_model_1.VideoReview.find({ videoId })
-            .populate('userId', 'name image')
+            .populate("userId", "name image")
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(Number(limit)),
-        watch_videos_model_1.VideoReview.countDocuments({ videoId })
+        watch_videos_model_1.VideoReview.countDocuments({ videoId }),
     ]);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Reviews retrieved successfully',
+        message: "Reviews retrieved successfully",
         data: reviews,
         meta: {
             page: Number(page),
             limit: Number(limit),
             total,
-            totalPages: Math.ceil(total / Number(limit))
-        }
+            totalPages: Math.ceil(total / Number(limit)),
+        },
     });
 }));
 // ==================== LIKE CONTROLLERS ====================
@@ -1093,7 +1282,7 @@ const toggleLike = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.OK,
             success: true,
-            message: 'Like removed',
+            message: "Like removed",
             data: { liked: false, likeCount: newLikeCount },
         });
     }
@@ -1103,7 +1292,7 @@ const toggleLike = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, 
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.OK,
             success: true,
-            message: 'Video liked',
+            message: "Video liked",
             data: { liked: true, likeCount: (video === null || video === void 0 ? void 0 : video.likeCount) || 1 },
         });
     }
@@ -1115,7 +1304,7 @@ const checkLikeStatus = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Like status retrieved',
+        message: "Like status retrieved",
         data: { liked: !!like },
     });
 }));
@@ -1123,7 +1312,7 @@ const checkLikeStatus = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
 // Update Watch Progress
 const updateWatchProgress = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { videoId } = req.params;
-    const { userId, watchedDuration, totalDuration, episodeId, seasonNumber, episodeNumber } = req.body;
+    const { userId, watchedDuration, totalDuration, episodeId, seasonNumber, episodeNumber, } = req.body;
     const progress = Math.round((watchedDuration / totalDuration) * 100);
     const isCompleted = progress >= 90;
     const history = yield watch_videos_model_1.VideoWatchHistory.findOneAndUpdate({ userId, videoId, episodeId: episodeId || null }, {
@@ -1133,12 +1322,12 @@ const updateWatchProgress = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
         isCompleted,
         seasonNumber,
         episodeNumber,
-        lastWatchedAt: new Date()
+        lastWatchedAt: new Date(),
     }, { upsert: true, new: true });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Watch progress updated',
+        message: "Watch progress updated",
         data: history,
     });
 }));
@@ -1149,23 +1338,23 @@ const getWatchHistory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
     const skip = (Number(page) - 1) * Number(limit);
     const [history, total] = yield Promise.all([
         watch_videos_model_1.VideoWatchHistory.find({ userId })
-            .populate('videoId', 'title thumbnailUrl duration videoType')
+            .populate("videoId", "title thumbnailUrl duration videoType")
             .sort({ lastWatchedAt: -1 })
             .skip(skip)
             .limit(Number(limit)),
-        watch_videos_model_1.VideoWatchHistory.countDocuments({ userId })
+        watch_videos_model_1.VideoWatchHistory.countDocuments({ userId }),
     ]);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Watch history retrieved',
+        message: "Watch history retrieved",
         data: history,
         meta: {
             page: Number(page),
             limit: Number(limit),
             total,
-            totalPages: Math.ceil(total / Number(limit))
-        }
+            totalPages: Math.ceil(total / Number(limit)),
+        },
     });
 }));
 // Get Continue Watching
@@ -1175,15 +1364,15 @@ const getContinueWatching = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
     const history = yield watch_videos_model_1.VideoWatchHistory.find({
         userId,
         isCompleted: false,
-        progress: { $gt: 0, $lt: 90 }
+        progress: { $gt: 0, $lt: 90 },
     })
-        .populate('videoId', 'title thumbnailUrl posterUrl duration videoType channelId')
+        .populate("videoId", "title thumbnailUrl posterUrl duration videoType channelId")
         .sort({ lastWatchedAt: -1 })
         .limit(Number(limit));
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Continue watching list retrieved',
+        message: "Continue watching list retrieved",
         data: history,
     });
 }));
@@ -1196,32 +1385,29 @@ const getUserPurchases = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(vo
     const [purchases, total] = yield Promise.all([
         watch_videos_model_1.VideoPurchase.find({
             userId,
-            paymentStatus: 'completed',
-            $or: [
-                { expiresAt: null },
-                { expiresAt: { $gt: new Date() } }
-            ]
+            paymentStatus: "completed",
+            $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
         })
-            .populate('videoId', 'title thumbnailUrl posterUrl duration videoType')
+            .populate("videoId", "title thumbnailUrl posterUrl duration videoType")
             .sort({ purchasedAt: -1 })
             .skip(skip)
             .limit(Number(limit)),
         watch_videos_model_1.VideoPurchase.countDocuments({
             userId,
-            paymentStatus: 'completed'
-        })
+            paymentStatus: "completed",
+        }),
     ]);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'User purchases retrieved',
+        message: "User purchases retrieved",
         data: purchases,
         meta: {
             page: Number(page),
             limit: Number(limit),
             total,
-            totalPages: Math.ceil(total / Number(limit))
-        }
+            totalPages: Math.ceil(total / Number(limit)),
+        },
     });
 }));
 // Check if user has access to video
@@ -1232,7 +1418,7 @@ const checkVideoAccess = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(vo
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Video not found',
+            message: "Video not found",
             data: null,
         });
     }
@@ -1240,27 +1426,24 @@ const checkVideoAccess = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(vo
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.OK,
             success: true,
-            message: 'Video is free to watch',
-            data: { hasAccess: true, reason: 'free' },
+            message: "Video is free to watch",
+            data: { hasAccess: true, reason: "free" },
         });
     }
     const purchase = yield watch_videos_model_1.VideoPurchase.findOne({
         userId,
         videoId,
-        paymentStatus: 'completed',
-        $or: [
-            { expiresAt: null },
-            { expiresAt: { $gt: new Date() } }
-        ]
+        paymentStatus: "completed",
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
     });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Access status retrieved',
+        message: "Access status retrieved",
         data: {
             hasAccess: !!purchase,
-            reason: purchase ? 'purchased' : 'not_purchased',
-            purchase: purchase || null
+            reason: purchase ? "purchased" : "not_purchased",
+            purchase: purchase || null,
         },
     });
 }));
@@ -1271,16 +1454,16 @@ const generateStreamToken = (videoId, userId, expiresInMinutes = 60) => {
         videoId,
         userId,
         iat: Math.floor(Date.now() / 1000),
-        exp: Math.floor(Date.now() / 1000) + (expiresInMinutes * 60),
-        nonce: crypto_1.default.randomBytes(16).toString('hex'),
+        exp: Math.floor(Date.now() / 1000) + expiresInMinutes * 60,
+        nonce: crypto_1.default.randomBytes(16).toString("hex"),
     };
-    const secret = process.env.JWT_SECRET || 'your-secret-key';
+    const secret = process.env.JWT_SECRET || "your-secret-key";
     return jsonwebtoken_1.default.sign(payload, secret);
 };
 // Verify stream token
 const verifyStreamToken = (token) => {
     try {
-        const secret = process.env.JWT_SECRET || 'your-secret-key';
+        const secret = process.env.JWT_SECRET || "your-secret-key";
         const payload = jsonwebtoken_1.default.verify(token, secret);
         return { valid: true, payload };
     }
@@ -1296,7 +1479,7 @@ const getSecureVideoStream = (0, catchAsync_1.catchAsync)((req, res) => __awaite
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.BAD_REQUEST,
             success: false,
-            message: 'Video ID is required',
+            message: "Video ID is required",
             data: null,
         });
     }
@@ -1306,13 +1489,13 @@ const getSecureVideoStream = (0, catchAsync_1.catchAsync)((req, res) => __awaite
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
             success: false,
-            message: 'Video not found',
+            message: "Video not found",
             data: null,
         });
     }
     // If video is free, generate stream token and return URL
     if (video.isFree) {
-        const streamToken = generateStreamToken(videoId, userId || 'anonymous', 60);
+        const streamToken = generateStreamToken(videoId, userId || "anonymous", 60);
         const videoDataFree = video;
         const cfCodeFree = process.env.CLOUDFLARE_STREAM_CUSTOMER_CODE;
         // Resolve UID: prefer stored field, fall back to extracting from videoUrl
@@ -1328,7 +1511,7 @@ const getSecureVideoStream = (0, catchAsync_1.catchAsync)((req, res) => __awaite
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.OK,
             success: true,
-            message: 'Stream URL generated',
+            message: "Stream URL generated",
             data: {
                 streamUrl: video.videoUrl,
                 streamToken,
@@ -1343,7 +1526,7 @@ const getSecureVideoStream = (0, catchAsync_1.catchAsync)((req, res) => __awaite
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Authentication required to access this video',
+            message: "Authentication required to access this video",
             data: null,
         });
     }
@@ -1351,17 +1534,14 @@ const getSecureVideoStream = (0, catchAsync_1.catchAsync)((req, res) => __awaite
     const purchase = yield watch_videos_model_1.VideoPurchase.findOne({
         userId,
         videoId,
-        paymentStatus: 'completed',
-        $or: [
-            { expiresAt: null },
-            { expiresAt: { $gt: new Date() } }
-        ]
+        paymentStatus: "completed",
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
     });
     if (!purchase) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.FORBIDDEN,
             success: false,
-            message: 'You need to purchase this video to watch',
+            message: "You need to purchase this video to watch",
             data: { requiresPurchase: true },
         });
     }
@@ -1384,7 +1564,7 @@ const getSecureVideoStream = (0, catchAsync_1.catchAsync)((req, res) => __awaite
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Stream URL generated',
+        message: "Stream URL generated",
         data: {
             streamUrl: videoData.videoUrl,
             streamToken,
@@ -1402,7 +1582,7 @@ const verifyStreamAccess = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Stream token is required',
+            message: "Stream token is required",
             data: null,
         });
     }
@@ -1411,14 +1591,14 @@ const verifyStreamAccess = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.UNAUTHORIZED,
             success: false,
-            message: 'Invalid or expired stream token',
+            message: "Invalid or expired stream token",
             data: { error: verification.error },
         });
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Stream access verified',
+        message: "Stream access verified",
         data: {
             videoId: verification.payload.videoId,
             userId: verification.payload.userId,
@@ -1432,26 +1612,27 @@ const getScheduledVideos = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(
     const { status, daysAhead = 7 } = req.query;
     const now = new Date();
     let query = { isScheduled: true, isActive: true };
-    if (status === 'upcoming') {
+    if (status === "upcoming") {
         // Videos that will become visible in the future
         query.visibleFrom = { $gt: now };
     }
-    else if (status === 'expiring') {
+    else if (status === "expiring") {
         // Videos expiring soon
         const futureDate = new Date(now.getTime() + Number(daysAhead) * 24 * 60 * 60 * 1000);
         query.visibleUntil = { $gte: now, $lte: futureDate };
     }
-    else if (status === 'expired') {
+    else if (status === "expired") {
         // Already expired videos
         query.visibleUntil = { $lt: now };
     }
     const videos = yield watch_videos_model_1.WatchVideo.find(query)
-        .select('title thumbnailUrl visibleFrom visibleUntil autoDeleteOnExpiry status createdAt')
+        .select("title thumbnailUrl visibleFrom visibleUntil autoDeleteOnExpiry status createdAt homeSection homeSectionTitle PopularGenres PopularLanguages sectionType order homeBanner")
+        .populate(HOME_POPULATE)
         .sort({ visibleUntil: 1 });
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Scheduled videos retrieved',
+        message: "Scheduled videos retrieved",
         data: videos,
     });
 }));
@@ -1461,7 +1642,7 @@ const processExpiredVideosManually = (0, catchAsync_1.catchAsync)((req, res) => 
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Expired videos processed',
+        message: "Expired videos processed",
         data: result,
     });
 }));
@@ -1472,7 +1653,7 @@ const getUpcomingExpiringVideos = (0, catchAsync_1.catchAsync)((req, res) => __a
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
-        message: 'Upcoming expiring videos retrieved',
+        message: "Upcoming expiring videos retrieved",
         data: videos,
     });
 }));
@@ -1489,6 +1670,7 @@ exports.WatchVideoController = {
     checkSubscription,
     getUserSubscriptions,
     // Watch Videos
+    getWatchVideoFormOptions,
     createWatchVideo,
     getAllWatchVideos,
     getWatchVideoById,

@@ -42,6 +42,10 @@ const dashboard_routes_1 = __importDefault(require("../modules/dashboard/dashboa
 const homepage_category_routes_1 = require("../modules/homepage-category/homepage-category.routes");
 const event_participation_type_routes_1 = require("../modules/event-participation-type/event-participation-type.routes");
 const event_type_routes_1 = require("../modules/event-type/event-type.routes");
+const feedback_routes_1 = require("../modules/feedback/feedback.routes");
+const popularLanguage_routes_1 = require("../modules/popularLanguages/popularLanguage.routes");
+const popularGeners_routes_1 = require("../modules/popular-geners/popularGeners.routes");
+const reaction_route_1 = require("../modules/reaction/reaction.route");
 const router = (0, express_1.Router)();
 const moduleRoutes = [
     {
@@ -83,6 +87,10 @@ const moduleRoutes = [
     {
         path: "/save-cards",
         route: savecard_routes_1.saveCardRouter,
+    },
+    {
+        path: "/feedback",
+        route: feedback_routes_1.feedbackRouter,
     },
     {
         path: "/faqs",
@@ -195,6 +203,18 @@ const moduleRoutes = [
     {
         path: "/event-types",
         route: event_type_routes_1.eventTypeRouter,
+    },
+    {
+        path: "/popular-languages",
+        route: popularLanguage_routes_1.popularLanguageRouter,
+    },
+    {
+        path: "/popular-geners",
+        route: popularGeners_routes_1.popularGenersRouter,
+    },
+    {
+        path: "/reactions",
+        route: reaction_route_1.reactionRouter,
     },
 ];
 moduleRoutes.forEach((route) => router.use(route.path, route.route));

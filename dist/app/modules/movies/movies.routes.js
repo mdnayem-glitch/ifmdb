@@ -75,6 +75,27 @@ const router = express_1.default.Router();
  *           type: string
  *           format: date-time
  *
+ *     CountryPricing:
+ *       type: object
+ *       required:
+ *         - countryCode
+ *         - countryName
+ *         - currency
+ *       properties:
+ *         countryCode:
+ *           type: string
+ *         countryName:
+ *           type: string
+ *         currency:
+ *           type: string
+ *         askingPrice:
+ *           type: number
+ *           minimum: 0
+ *         negotiable:
+ *           type: boolean
+ *         notes:
+ *           type: string
+ *
  *     Movie:
  *       type: object
  *       required:
@@ -96,6 +117,12 @@ const router = express_1.default.Router();
  *         originalTitle:
  *           type: string
  *           description: Original title in native language
+ *         MovieNameImg:
+ *           type: string
+ *           description: URL to the movie name/title image
+ *         shortDesc:
+ *           type: string
+ *           description: Short description
  *         description:
  *           type: string
  *           description: Movie description/plot
@@ -107,6 +134,26 @@ const router = express_1.default.Router();
  *           type: integer
  *           minimum: 1
  *           description: Duration in minutes
+ *         homeSection:
+ *           type: string
+ *           nullable: true
+ *           description: SectionDivider ID (dropdown, see GET /movies/form-options)
+ *         homeSectionTitle:
+ *           type: string
+ *           nullable: true
+ *           description: SectionTitle ID (dropdown, see GET /movies/form-options)
+ *         PopularGenres:
+ *           type: string
+ *           nullable: true
+ *           description: Popular genres ID (dropdown)
+ *         PopularLanguages:
+ *           type: string
+ *           nullable: true
+ *           description: Popular languages ID (dropdown)
+ *         category:
+ *           type: string
+ *           nullable: true
+ *           description: Movie category ID (dropdown)
  *         genres:
  *           type: array
  *           items:
@@ -143,6 +190,9 @@ const router = express_1.default.Router();
  *         trailerUrl:
  *           type: string
  *           description: URL to trailer video
+ *         cloudflareTrailerUid:
+ *           type: string
+ *           description: Cloudflare Stream trailer UID
  *         galleryImages:
  *           type: array
  *           items:
@@ -231,6 +281,32 @@ const router = express_1.default.Router();
  *           items:
  *             $ref: '#/components/schemas/AdminCrew'
  *           description: Simple crew list for admin UI
+ *         countryPricing:
+ *           type: array
+ *           items:
+ *             $ref: '#/components/schemas/CountryPricing'
+ *           description: Country-wise asking prices for film rights
+ *         vendorId:
+ *           type: string
+ *           nullable: true
+ *           description: Owner vendor (set by the server for vendors)
+ *         tradeStatus:
+ *           type: string
+ *           enum: [get_it_now, sold_out, out_of_stock, coming_soon, limited_offer, negotiating]
+ *           description: Trade status shown on film mart cards
+ *         isScheduled:
+ *           type: boolean
+ *           description: Whether a visibility schedule is used
+ *         visibleFrom:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *         visibleUntil:
+ *           type: string
+ *           format: date-time
+ *           nullable: true
+ *         autoDeleteOnExpiry:
+ *           type: boolean
  *         createdAt:
  *           type: string
  *           format: date-time
@@ -267,7 +343,7 @@ const router = express_1.default.Router();
  *       400:
  *         description: Bad request
  */
-router.post('/', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(movies_validation_1.MovieValidation.createMovieValidation), movies_controller_1.MovieController.createMovie);
+router.post("/", (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(movies_validation_1.MovieValidation.createMovieValidation), movies_controller_1.MovieController.createMovie);
 /**
  * @swagger
  * /v1/api/movies:
@@ -291,7 +367,7 @@ router.post('/', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(mo
  *         name: search
  *         schema:
  *           type: string
- *         description: Search in title, description, tags, and cast
+ *         description: Search in title, description, tags, cast and director
  *       - in: query
  *         name: genre
  *         schema:
@@ -307,6 +383,27 @@ router.post('/', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(mo
  *         schema:
  *           type: string
  *         description: Filter by country
+ *       - in: query
+ *         name: category
+ *         schema:
+ *           type: string
+ *         description: Filter by movie category ID
+ *       - in: query
+ *         name: homeSection
+ *         schema:
+ *           type: string
+ *         description: Filter by home section (SectionDivider ID)
+ *       - in: query
+ *         name: homeSectionTitle
+ *         schema:
+ *           type: string
+ *         description: Filter by home section title (SectionTitle ID)
+ *       - in: query
+ *         name: tradeStatus
+ *         schema:
+ *           type: string
+ *           enum: [get_it_now, sold_out, out_of_stock, coming_soon, limited_offer, negotiating]
+ *         description: Filter by trade status
  *       - in: query
  *         name: status
  *         schema:
@@ -357,7 +454,7 @@ router.post('/', (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(mo
  *       200:
  *         description: Movies retrieved successfully
  */
-router.get('/', (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.default)(movies_validation_1.MovieValidation.getMoviesValidation), movies_controller_1.MovieController.getAllMovies);
+router.get("/", (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.default)(movies_validation_1.MovieValidation.getMoviesValidation), movies_controller_1.MovieController.getAllMovies);
 /**
  * @swagger
  * /v1/api/movies/upcoming:
@@ -379,7 +476,7 @@ router.get('/', (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.defa
  *       200:
  *         description: Upcoming movies retrieved successfully
  */
-router.get('/upcoming', movies_controller_1.MovieController.getUpcomingMovies);
+router.get("/upcoming", movies_controller_1.MovieController.getUpcomingMovies);
 /**
  * @swagger
  * /v1/api/movies/top-rated:
@@ -401,7 +498,7 @@ router.get('/upcoming', movies_controller_1.MovieController.getUpcomingMovies);
  *       200:
  *         description: Top rated movies retrieved successfully
  */
-router.get('/top-rated', movies_controller_1.MovieController.getTopRatedMovies);
+router.get("/top-rated", movies_controller_1.MovieController.getTopRatedMovies);
 /**
  * @swagger
  * /v1/api/movies/genre/{genre}:
@@ -428,7 +525,20 @@ router.get('/top-rated', movies_controller_1.MovieController.getTopRatedMovies);
  *       200:
  *         description: Movies by genre retrieved successfully
  */
-router.get('/genre/:genre', movies_controller_1.MovieController.getMoviesByGenre);
+router.get("/genre/:genre", movies_controller_1.MovieController.getMoviesByGenre);
+/**
+ * @swagger
+ * /v1/api/movies/form-options:
+ *   get:
+ *     summary: Get all dropdown options for the Add/Edit movie form
+ *     description: Returns {value, label} lists for category, homeSection, homeSectionTitle, PopularGenres, PopularLanguages, rating, status, tradeStatus, castCrewRole and formats.
+ *     tags: [Movies]
+ *     responses:
+ *       200:
+ *         description: Form options retrieved successfully
+ */
+// NOTE: must stay above "/:id" routes, otherwise "form-options" is read as an ID
+router.get("/form-options", (0, authMiddleware_1.auth)(), movies_controller_1.MovieController.getMovieFormOptions);
 /**
  * @swagger
  * /v1/api/movies/categories:
@@ -438,7 +548,7 @@ router.get('/genre/:genre', movies_controller_1.MovieController.getMoviesByGenre
  *     requestBody:
  *       required: true
  *       content:
- *         application/json:
+ *         multipart/form-data:
  *           schema:
  *             type: object
  *             required: [title]
@@ -448,6 +558,9 @@ router.get('/genre/:genre', movies_controller_1.MovieController.getMoviesByGenre
  *               status:
  *                 type: string
  *                 enum: [active, inactive]
+ *               categoryImg:
+ *                 type: string
+ *                 format: binary
  *     responses:
  *       201:
  *         description: Movie category created successfully
@@ -456,7 +569,7 @@ router.get('/genre/:genre', movies_controller_1.MovieController.getMoviesByGenre
  *             schema:
  *               $ref: '#/components/schemas/MovieCategory'
  */
-router.post('/categories', movies_controller_1.MovieController.createMovieCategory);
+router.post("/categories", (0, authMiddleware_1.auth)(), movies_controller_1.MovieController.uploadCategoryImg, movies_controller_1.MovieController.createMovieCategory);
 /**
  * @swagger
  * /v1/api/movies/categories:
@@ -467,7 +580,7 @@ router.post('/categories', movies_controller_1.MovieController.createMovieCatego
  *       200:
  *         description: Movie categories retrieved successfully
  */
-router.get('/categories', movies_controller_1.MovieController.getAllMovieCategories);
+router.get("/categories", movies_controller_1.MovieController.getAllMovieCategories);
 /**
  * @swagger
  * /v1/api/movies/categories/{id}:
@@ -486,7 +599,7 @@ router.get('/categories', movies_controller_1.MovieController.getAllMovieCategor
  *       404:
  *         description: Movie category not found
  */
-router.get('/categories/:id', movies_controller_1.MovieController.getMovieCategoryById);
+router.get("/categories/:id", movies_controller_1.MovieController.getMovieCategoryById);
 /**
  * @swagger
  * /v1/api/movies/categories/{id}:
@@ -502,7 +615,7 @@ router.get('/categories/:id', movies_controller_1.MovieController.getMovieCatego
  *     requestBody:
  *       required: true
  *       content:
- *         application/json:
+ *         multipart/form-data:
  *           schema:
  *             type: object
  *             properties:
@@ -511,13 +624,16 @@ router.get('/categories/:id', movies_controller_1.MovieController.getMovieCatego
  *               status:
  *                 type: string
  *                 enum: [active, inactive]
+ *               categoryImg:
+ *                 type: string
+ *                 format: binary
  *     responses:
  *       200:
  *         description: Movie category updated successfully
  *       404:
  *         description: Movie category not found
  */
-router.put('/categories/:id', movies_controller_1.MovieController.updateMovieCategory);
+router.put("/categories/:id", (0, authMiddleware_1.auth)(), movies_controller_1.MovieController.uploadCategoryImg, movies_controller_1.MovieController.updateMovieCategory);
 /**
  * @swagger
  * /v1/api/movies/categories/{id}:
@@ -536,7 +652,7 @@ router.put('/categories/:id', movies_controller_1.MovieController.updateMovieCat
  *       404:
  *         description: Movie category not found
  */
-router.delete('/categories/:id', movies_controller_1.MovieController.deleteMovieCategory);
+router.delete("/categories/:id", (0, authMiddleware_1.auth)(), movies_controller_1.MovieController.deleteMovieCategory);
 /**
  * @swagger
  * /v1/api/movies/{id}:
@@ -556,7 +672,7 @@ router.delete('/categories/:id', movies_controller_1.MovieController.deleteMovie
  *       404:
  *         description: Movie not found
  */
-router.get('/:id', (0, authMiddleware_1.optionalAuth)(), movies_controller_1.MovieController.getMovieById);
+router.get("/:id", (0, authMiddleware_1.optionalAuth)(), movies_controller_1.MovieController.getMovieById);
 /**
  * @swagger
  * /v1/api/movies/{id}/cast-crew:
@@ -582,7 +698,7 @@ router.get('/:id', (0, authMiddleware_1.optionalAuth)(), movies_controller_1.Mov
  *       404:
  *         description: Movie not found
  */
-router.get('/:id/cast-crew', movies_controller_1.MovieController.getMovieCastCrew);
+router.get("/:id/cast-crew", movies_controller_1.MovieController.getMovieCastCrew);
 /**
  * @swagger
  * /v1/api/movies/{id}/reviews:
@@ -624,7 +740,7 @@ router.get('/:id/cast-crew', movies_controller_1.MovieController.getMovieCastCre
  *       404:
  *         description: Movie not found
  */
-router.get('/:id/reviews', movies_controller_1.MovieController.getMovieReviews);
+router.get("/:id/reviews", movies_controller_1.MovieController.getMovieReviews);
 /**
  * @swagger
  * /v1/api/movies/{id}/reviews:
@@ -652,7 +768,7 @@ router.get('/:id/reviews', movies_controller_1.MovieController.getMovieReviews);
  *       404:
  *         description: Movie not found
  */
-router.post('/:id/reviews', (0, validateRequest_1.default)(movies_validation_1.MovieValidation.addReviewValidation), movies_controller_1.MovieController.addReview);
+router.post("/:id/reviews", (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(movies_validation_1.MovieValidation.addReviewValidation), movies_controller_1.MovieController.addReview);
 /**
  * @swagger
  * /v1/api/movies/{id}:
@@ -675,15 +791,17 @@ router.post('/:id/reviews', (0, validateRequest_1.default)(movies_validation_1.M
  *     responses:
  *       200:
  *         description: Movie updated successfully
+ *       403:
+ *         description: Vendor tried to update a movie they do not own
  *       404:
  *         description: Movie not found
  */
-router.put('/:id', (0, validateRequest_1.default)(movies_validation_1.MovieValidation.updateMovieValidation), movies_controller_1.MovieController.updateMovie);
+router.put("/:id", (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(movies_validation_1.MovieValidation.updateMovieValidation), movies_controller_1.MovieController.updateMovie);
 /**
  * @swagger
  * /v1/api/movies/{id}:
  *   delete:
- *     summary: Delete movie (soft delete)
+ *     summary: Delete movie (hard delete)
  *     tags: [Movies]
  *     parameters:
  *       - in: path
@@ -695,10 +813,12 @@ router.put('/:id', (0, validateRequest_1.default)(movies_validation_1.MovieValid
  *     responses:
  *       200:
  *         description: Movie deleted successfully
+ *       403:
+ *         description: Vendor tried to delete a movie they do not own
  *       404:
  *         description: Movie not found
  */
-router.delete('/:id', movies_controller_1.MovieController.deleteMovie);
+router.delete("/:id", (0, authMiddleware_1.auth)(), movies_controller_1.MovieController.deleteMovie);
 /**
  * @swagger
  * components:
@@ -744,6 +864,8 @@ router.delete('/:id', movies_controller_1.MovieController.deleteMovie);
  *           description: Movie category ID
  *         title:
  *           type: string
+ *         categoryImg:
+ *           type: string
  *         status:
  *           type: string
  *           enum: [active, inactive]
@@ -756,32 +878,4 @@ router.delete('/:id', movies_controller_1.MovieController.deleteMovie);
  *           type: string
  *           format: date-time
  */
-/**
- * @swagger
- * /v1/api/movies/categories:
- *   post:
- *     summary: Create a movie category
- *     tags: [MovieCategories]
- *     requestBody:
- *       required: true
- *       content:
- *         application/json:
- *           schema:
- *             type: object
- *             required: [title]
- *             properties:
- *               title:
- *                 type: string
- *               status:
- *                 type: string
- *                 enum: [active, inactive]
- *     responses:
- *       201:
- *         description: Movie category created successfully
- *         content:
- *           application/json:
- *             schema:
- *               $ref: '#/components/schemas/MovieCategory'
- */
-// (moved categories routes above to avoid conflict with generic :id routes)
 exports.movieRouter = router;

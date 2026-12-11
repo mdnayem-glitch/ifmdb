@@ -12,177 +12,137 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteInquiryById = exports.updateInquiryById = exports.getInquiryById = exports.getAllInquiries = exports.createInquiry = void 0;
+exports.bulkDeleteInquiries = exports.deleteInquiry = exports.getInquiries = exports.createInquiry = void 0;
 const mongoose_1 = __importDefault(require("mongoose"));
 const inquiry_model_1 = require("./inquiry.model");
-const inquiry_validation_1 = require("./inquiry.validation");
-const appError_1 = require("../../errors/appError");
-const movies_model_1 = __importDefault(require("../movies/movies.model"));
-const createInquiry = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+// POST /inquiries
+const createInquiry = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const { name, email, phone, purpose, message, movieId, movieTitle, vendorId } = req.body;
-        const validated = inquiry_validation_1.inquiryCreateValidation.parse({
+        const { movie, name, email, phone, purpose, message } = req.body;
+        if (!(name === null || name === void 0 ? void 0 : name.trim()) ||
+            !(email === null || email === void 0 ? void 0 : email.trim()) ||
+            !(phone === null || phone === void 0 ? void 0 : phone.trim()) ||
+            !(purpose === null || purpose === void 0 ? void 0 : purpose.trim()) ||
+            !(message === null || message === void 0 ? void 0 : message.trim())) {
+            return res.status(400).json({
+                success: false,
+                statusCode: 400,
+                message: "name, email, phone, purpose and message are required",
+            });
+        }
+        // movie optional hai (general inquiry), lekin dena ho to valid ObjectId hona chahiye
+        if (movie && !mongoose_1.default.isValidObjectId(movie)) {
+            return res
+                .status(400)
+                .json({ success: false, statusCode: 400, message: "Invalid movie id" });
+        }
+        const inquiry = yield inquiry_model_1.Inquiry.create({
+            movie: movie || null,
             name,
             email,
             phone,
             purpose,
             message,
-            movieId: typeof movieId === 'string' && movieId.trim() ? movieId.trim() : undefined,
-            movieTitle: typeof movieTitle === 'string' && movieTitle.trim() ? movieTitle.trim() : undefined,
-            vendorId: typeof vendorId === 'string' && vendorId.trim() ? vendorId.trim() : undefined,
         });
-        let resolvedMovieId = null;
-        let resolvedMovieTitle = validated.movieTitle || '';
-        let resolvedVendorId = null;
-        if (validated.movieId && mongoose_1.default.Types.ObjectId.isValid(validated.movieId)) {
-            resolvedMovieId = new mongoose_1.default.Types.ObjectId(validated.movieId);
-            const movie = yield movies_model_1.default.findById(resolvedMovieId).select('title vendorId');
-            if (movie) {
-                resolvedMovieTitle = movie.title || resolvedMovieTitle;
-                if (movie.vendorId) {
-                    resolvedVendorId = new mongoose_1.default.Types.ObjectId(String(movie.vendorId));
-                }
-            }
-        }
-        if (!resolvedVendorId && validated.vendorId && mongoose_1.default.Types.ObjectId.isValid(validated.vendorId)) {
-            resolvedVendorId = new mongoose_1.default.Types.ObjectId(validated.vendorId);
-        }
-        const item = new inquiry_model_1.Inquiry({
-            name: validated.name,
-            email: validated.email,
-            phone: validated.phone,
-            purpose: validated.purpose,
-            message: validated.message,
-            movieId: resolvedMovieId,
-            movieTitle: resolvedMovieTitle,
-            vendorId: resolvedVendorId,
-        });
-        yield item.save();
-        res.status(201).json({
+        const populated = yield inquiry.populate("movie", "name img");
+        return res.status(201).json({
             success: true,
             statusCode: 201,
-            message: 'Inquiry submitted successfully',
-            data: item,
+            message: "Inquiry submitted successfully",
+            data: populated,
         });
     }
     catch (error) {
-        next(error);
+        return res
+            .status(500)
+            .json({ success: false, statusCode: 500, message: error.message });
     }
 });
 exports.createInquiry = createInquiry;
-const getAllInquiries = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+// GET /inquiries
+const getInquiries = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const user = req.user;
-        const { purpose, movieId } = req.query;
-        const filter = { isDeleted: false };
-        if (purpose)
-            filter.purpose = purpose;
-        if (movieId && mongoose_1.default.Types.ObjectId.isValid(movieId)) {
-            filter.movieId = new mongoose_1.default.Types.ObjectId(movieId);
-        }
-        // Vendors only see enquiries for their own Film Trade movies or directly addressed to them
-        if (user && user.role === 'vendor') {
-            const vendorMovieIds = yield movies_model_1.default.find({ vendorId: user._id }).distinct('_id');
-            const scopeConditions = [{ vendorId: user._id }];
-            if (vendorMovieIds.length > 0) {
-                scopeConditions.push({ movieId: { $in: vendorMovieIds } });
-            }
-            filter.$or = scopeConditions;
-        }
-        const items = yield inquiry_model_1.Inquiry.find(filter)
-            .populate('movieId', 'title posterUrl')
+        const inquiries = yield inquiry_model_1.Inquiry.find({ isDeleted: false })
+            .populate("movie", "name img") // Movie schema ke actual field names
             .sort({ createdAt: -1 });
-        res.json({
+        return res.status(200).json({
             success: true,
             statusCode: 200,
-            message: items.length ? 'Inquiries retrieved successfully' : 'No inquiries found',
-            data: items,
+            message: "Inquiries fetched successfully",
+            data: inquiries,
         });
     }
     catch (error) {
-        next(error);
+        return res
+            .status(500)
+            .json({ success: false, statusCode: 500, message: error.message });
     }
 });
-exports.getAllInquiries = getAllInquiries;
-const getInquiryById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
-    try {
-        const user = req.user;
-        const item = yield inquiry_model_1.Inquiry.findOne({ _id: req.params.id, isDeleted: false })
-            .populate('movieId', 'title posterUrl vendorId');
-        if (!item)
-            return next(new appError_1.appError('Inquiry not found', 404));
-        if (user && user.role === 'vendor') {
-            const directVendorId = item.vendorId ? String(item.vendorId) : '';
-            const populatedMovieVendorId = item.movieId && typeof item.movieId === 'object' && item.movieId.vendorId
-                ? String(item.movieId.vendorId)
-                : '';
-            const userId = String(user._id);
-            if (directVendorId !== userId && populatedMovieVendorId !== userId) {
-                return next(new appError_1.appError('You do not have permission to perform this action', 403));
-            }
-        }
-        res.json({
-            success: true,
-            statusCode: 200,
-            message: 'Inquiry retrieved successfully',
-            data: item,
-        });
-    }
-    catch (error) {
-        next(error);
-    }
-});
-exports.getInquiryById = getInquiryById;
-const updateInquiryById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+exports.getInquiries = getInquiries;
+// DELETE /inquiries/:id  (soft delete)
+const deleteInquiry = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
         const { id } = req.params;
-        const existing = yield inquiry_model_1.Inquiry.findOne({ _id: id, isDeleted: false });
-        if (!existing)
-            return next(new appError_1.appError('Inquiry not found', 404));
-        const { name, email, phone, purpose, message, movieId, movieTitle } = req.body;
-        const updateData = {};
-        if (name !== undefined)
-            updateData.name = name;
-        if (email !== undefined)
-            updateData.email = email;
-        if (phone !== undefined)
-            updateData.phone = phone;
-        if (purpose !== undefined)
-            updateData.purpose = purpose;
-        if (message !== undefined)
-            updateData.message = message;
-        if (movieId !== undefined)
-            updateData.movieId = movieId;
-        if (movieTitle !== undefined)
-            updateData.movieTitle = movieTitle;
-        const validated = inquiry_validation_1.inquiryUpdateValidation.parse(updateData);
-        const updated = yield inquiry_model_1.Inquiry.findByIdAndUpdate(id, validated, { new: true });
-        res.json({
+        if (!mongoose_1.default.isValidObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                statusCode: 400,
+                message: "Invalid inquiry id",
+            });
+        }
+        const inquiry = yield inquiry_model_1.Inquiry.findOneAndUpdate({ _id: id, isDeleted: false }, { $set: { isDeleted: true } }, { new: true });
+        if (!inquiry) {
+            return res.status(404).json({
+                success: false,
+                statusCode: 404,
+                message: "Inquiry not found",
+            });
+        }
+        return res.status(200).json({
             success: true,
             statusCode: 200,
-            message: 'Inquiry updated successfully',
-            data: updated,
+            message: "Inquiry deleted successfully",
+            data: inquiry,
         });
     }
     catch (error) {
-        next(error);
+        return res
+            .status(500)
+            .json({ success: false, statusCode: 500, message: error.message });
     }
 });
-exports.updateInquiryById = updateInquiryById;
-const deleteInquiryById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
+exports.deleteInquiry = deleteInquiry;
+// POST /inquiries/bulk-delete  (soft delete)
+const bulkDeleteInquiries = (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const updated = yield inquiry_model_1.Inquiry.findOneAndUpdate({ _id: req.params.id, isDeleted: false }, { isDeleted: true }, { new: true });
-        if (!updated)
-            return next(new appError_1.appError('Inquiry not found', 404));
-        res.json({
+        const { ids } = req.body;
+        if (!Array.isArray(ids) || ids.length === 0) {
+            return res.status(400).json({
+                success: false,
+                statusCode: 400,
+                message: "ids array is required",
+            });
+        }
+        const validIds = ids.filter((id) => mongoose_1.default.isValidObjectId(id));
+        if (validIds.length === 0) {
+            return res.status(400).json({
+                success: false,
+                statusCode: 400,
+                message: "No valid ids provided",
+            });
+        }
+        const result = yield inquiry_model_1.Inquiry.updateMany({ _id: { $in: validIds }, isDeleted: false }, { $set: { isDeleted: true } });
+        return res.status(200).json({
             success: true,
             statusCode: 200,
-            message: 'Inquiry deleted successfully',
-            data: updated,
+            message: "Inquiries deleted successfully",
+            data: { deletedCount: result.modifiedCount },
         });
     }
     catch (error) {
-        next(error);
+        return res
+            .status(500)
+            .json({ success: false, statusCode: 500, message: error.message });
     }
 });
-exports.deleteInquiryById = deleteInquiryById;
+exports.bulkDeleteInquiries = bulkDeleteInquiries;

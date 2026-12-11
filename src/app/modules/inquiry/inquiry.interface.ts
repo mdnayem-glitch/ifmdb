@@ -1,14 +1,12 @@
-import mongoose from 'mongoose';
+import { Types } from "mongoose";
 
 export interface IInquiry {
+  movie?: Types.ObjectId | null;
   name: string;
   email: string;
   phone: string;
   purpose: string;
   message: string;
-  movieId?: mongoose.Types.ObjectId | string | null;
-  movieTitle?: string;
-  vendorId?: mongoose.Types.ObjectId | string | null;
   isDeleted?: boolean;
   createdAt?: string;
   updatedAt?: string;

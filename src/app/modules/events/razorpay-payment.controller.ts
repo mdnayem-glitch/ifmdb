@@ -9,7 +9,7 @@ import { EventBooking, EventETicket, EventPaymentTransaction } from './event-boo
 import { WalletController } from '../wallet/wallet.controller';
 import razorpayService from '../../services/razorpayService';
 import razorpayRouteService from '../../services/razorpayRouteService';
-import { resolveAttendanceDate, buildEventBookingSnapshot } from './event-booking.controller';
+import { resolveAttendanceDate } from './event-booking.controller';
 
 // Generate unique booking reference
 const generateBookingReference = (): string => {
@@ -246,7 +246,6 @@ const createRazorpayOrder = catchAsync(async (req: Request, res: Response) => {
     // Create booking with pending status
     const bookingData = {
       eventId: new mongoose.Types.ObjectId(eventId),
-      ...buildEventBookingSnapshot(event),
       userId: new mongoose.Types.ObjectId(userId),
       bookingReference,
       quantity,
@@ -374,13 +373,11 @@ const verifyRazorpayPayment = catchAsync(async (req: Request, res: Response) => 
       // Update booking to completed
       booking.paymentStatus = 'completed';
       booking.bookingStatus = 'confirmed';
+      await booking.save();
 
       // Update event seat / pass availability
       const event = await Event.findById(booking.eventId);
       if (event) {
-        if (!booking.eventTitle || !booking.vendorId) {
-          Object.assign(booking, buildEventBookingSnapshot(event));
-        }
         if ((booking as any).bookingType === 'pass' && (booking as any).eventPass) {
           // Pass booking - decrement the specific event pass availability
           const pass = (event.eventPasses as any[])?.find(
@@ -405,7 +402,6 @@ const verifyRazorpayPayment = catchAsync(async (req: Request, res: Response) => 
         }
         await event.save();
       }
-      await booking.save();
 
       // Generate e-tickets
       const eTickets = [];
@@ -538,13 +534,11 @@ const handleRazorpayWebhook = catchAsync(async (req: Request, res: Response) => 
     if (booking && booking.paymentStatus !== 'completed') {
       booking.paymentStatus = 'completed';
       booking.bookingStatus = 'confirmed';
+      await booking.save();
 
       // Update event availability
       const eventDoc = await Event.findById(booking.eventId);
       if (eventDoc) {
-        if (!booking.eventTitle || !booking.vendorId) {
-          Object.assign(booking, buildEventBookingSnapshot(eventDoc));
-        }
         if ((booking as any).bookingType === 'pass' && (booking as any).eventPass) {
           // Pass booking - decrement pass availability
           await Event.findOneAndUpdate(
@@ -582,7 +576,6 @@ const handleRazorpayWebhook = catchAsync(async (req: Request, res: Response) => 
           });
         }
       }
-      await booking.save();
 
       // Generate e-ticket if not exists
       const existingTicket = await EventETicket.findOne({ bookingId: booking._id });
