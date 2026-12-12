@@ -45,6 +45,17 @@ const event_booking_controller_1 = require("./event-booking.controller");
 const event_booking_validation_1 = require("./event-booking.validation");
 const razorpay_payment_controller_1 = require("./razorpay-payment.controller");
 const authMiddleware_1 = require("../../middlewares/authMiddleware");
+const cache_1 = require("../../middlewares/cache");
+const cacheEventList = (0, cache_1.cachePublicGet)({
+    ttlSec: 20,
+    tags: ["events"],
+    bypassPrivileged: true,
+});
+const cacheEventDetail = (0, cache_1.cachePublicGet)({
+    ttlSec: 10,
+    tags: ["events"],
+    bypassPrivileged: true,
+});
 const TicketScannerController = __importStar(require("./ticket-scanner.controller"));
 const TicketScannerValidation = __importStar(require("./ticket-scanner.validation"));
 const ticket_scanner_middleware_1 = require("./ticket-scanner.middleware");
@@ -632,7 +643,7 @@ router.post("/", (0, authMiddleware_1.auth)(), (0, validateRequest_1.default)(ev
  *                     totalPages:
  *                       type: integer
  */
-router.get("/", (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.default)(events_validation_1.EventValidation.getEventsValidation), events_controller_1.EventController.getAllEvents);
+router.get("/", (0, authMiddleware_1.optionalAuth)(), cacheEventList, (0, validateRequest_1.default)(events_validation_1.EventValidation.getEventsValidation), events_controller_1.EventController.getAllEvents);
 /**
  * @swagger
  * /v1/api/events/upcoming:
@@ -654,7 +665,7 @@ router.get("/", (0, authMiddleware_1.optionalAuth)(), (0, validateRequest_1.defa
  *       200:
  *         description: Upcoming events retrieved successfully
  */
-router.get("/upcoming", events_controller_1.EventController.getUpcomingEvents);
+router.get("/upcoming", cacheEventList, events_controller_1.EventController.getUpcomingEvents);
 /**
  * @swagger
  * /v1/api/events/type/{type}:
@@ -682,7 +693,7 @@ router.get("/upcoming", events_controller_1.EventController.getUpcomingEvents);
  *       200:
  *         description: Events by type retrieved successfully
  */
-router.get("/type/:type", events_controller_1.EventController.getEventsByType);
+router.get("/type/:type", cacheEventList, events_controller_1.EventController.getEventsByType);
 /**
  * @swagger
  * /v1/api/events/location/{city}:
@@ -709,7 +720,7 @@ router.get("/type/:type", events_controller_1.EventController.getEventsByType);
  *       200:
  *         description: Events by location retrieved successfully
  */
-router.get("/location/:city", events_controller_1.EventController.getEventsByLocation);
+router.get("/location/:city", cacheEventList, events_controller_1.EventController.getEventsByLocation);
 /**
  * @swagger
  * /v1/api/events/best-this-week:
@@ -731,7 +742,7 @@ router.get("/location/:city", events_controller_1.EventController.getEventsByLoc
  *       200:
  *         description: Best events this week retrieved successfully
  */
-router.get("/best-this-week", events_controller_1.EventController.getBestEventsThisWeek);
+router.get("/best-this-week", cacheEventList, events_controller_1.EventController.getBestEventsThisWeek);
 /**
  * @swagger
  * /v1/api/events/category/{categoryId}:
@@ -758,7 +769,7 @@ router.get("/best-this-week", events_controller_1.EventController.getBestEventsT
  *       200:
  *         description: Events by category retrieved successfully
  */
-router.get("/category/:categoryId", events_controller_1.EventController.getEventsByCategory);
+router.get("/category/:categoryId", cacheEventList, events_controller_1.EventController.getEventsByCategory);
 /**
  * @swagger
  * /v1/api/events/language/{eventLanguage}:
@@ -785,7 +796,7 @@ router.get("/category/:categoryId", events_controller_1.EventController.getEvent
  *       200:
  *         description: Events by language retrieved successfully
  */
-router.get("/language/:eventLanguage", events_controller_1.EventController.getEventsByLanguage);
+router.get("/language/:eventLanguage", cacheEventList, events_controller_1.EventController.getEventsByLanguage);
 /**
  * @swagger
  * /v1/api/events/home-banner:
@@ -807,7 +818,7 @@ router.get("/language/:eventLanguage", events_controller_1.EventController.getEv
  *       200:
  *         description: Home banner events retrieved successfully
  */
-router.get("/home-banner", events_controller_1.EventController.getHomeBannerEvents);
+router.get("/home-banner", cacheEventList, events_controller_1.EventController.getHomeBannerEvents);
 /**
  * @swagger
  * /v1/api/events/home-section/{sectionId}:
@@ -846,7 +857,7 @@ router.get("/home-banner", events_controller_1.EventController.getHomeBannerEven
  *       200:
  *         description: Home section events retrieved successfully
  */
-router.get("/home-section/:sectionId", events_controller_1.EventController.getEventsByHomeSection);
+router.get("/home-section/:sectionId", cacheEventList, events_controller_1.EventController.getEventsByHomeSection);
 /**
  * @swagger
  * /v1/api/events/bookings:
@@ -1811,5 +1822,5 @@ router.delete("/scanner-access/:id", (0, authMiddleware_1.auth)("vendor", "admin
  *       404:
  *         description: Event not found
  */
-router.get("/:id", (0, authMiddleware_1.optionalAuth)(), events_controller_1.EventController.getEventById);
+router.get("/:id", (0, authMiddleware_1.optionalAuth)(), cacheEventDetail, events_controller_1.EventController.getEventById);
 exports.eventRouter = router;

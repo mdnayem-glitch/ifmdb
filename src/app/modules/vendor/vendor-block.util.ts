@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 import { User } from '../auth/auth.model';
+import { clearAuthUserCache } from '../../utils/userCache';
 
 /**
  * Returns the list of _ids of users that an admin has blocked.
@@ -18,6 +19,7 @@ const CACHE_TTL_MS = 30 * 1000; // 30s
 
 export const invalidateBlockedVendorCache = (): void => {
   cache = null;
+  clearAuthUserCache();
 };
 
 export const getBlockedVendorUserIds = async (): Promise<Types.ObjectId[]> => {

@@ -161,12 +161,14 @@ const getAllEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
     sortOptions[sortBy] = sortOrder === "desc" ? -1 : 1;
     if (sortBy === "order")
         sortOptions.startDate = 1;
-    const events = yield events_model_1.default.find(filter)
-        .sort(sortOptions)
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -184,7 +186,7 @@ const getAllEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0
 const getEventById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const user = req.user;
     const { id } = req.params;
-    const event = yield events_model_1.default.findById(id);
+    const event = yield events_model_1.default.findById(id).lean({ defaults: true });
     const isAdminOrVendor = user && (user.role === "admin" || user.role === "vendor");
     if (!event || (!isAdminOrVendor && !event.isActive)) {
         return (0, sendResponse_1.sendResponse)(res, {
@@ -277,12 +279,14 @@ const getEventsByType = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
     const { type } = req.params;
     const { pageNum, limitNum, skip } = getPagination(req);
     const filter = yield buildPublicFilter({ eventType: type });
-    const events = yield events_model_1.default.find(filter)
-        .sort({ startDate: 1 })
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ startDate: 1 })
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -303,12 +307,14 @@ const getUpcomingEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
         startDate: { $gte: new Date() },
         status: "upcoming",
     });
-    const events = yield events_model_1.default.find(filter)
-        .sort({ startDate: 1 })
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ startDate: 1 })
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -329,12 +335,14 @@ const getEventsByLocation = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
     const filter = yield buildPublicFilter({
         "location.city": { $regex: city, $options: "i" },
     });
-    const events = yield events_model_1.default.find(filter)
-        .sort({ startDate: 1 })
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ startDate: 1 })
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -360,13 +368,15 @@ const getBestEventsThisWeek = (0, catchAsync_1.catchAsync)((req, res) => __await
     const filter = yield buildPublicFilter({
         startDate: { $gte: new Date(), $lte: endOfWeek },
     });
-    const events = yield events_model_1.default.find(filter)
-        .sort({ totalTicketsSold: -1 })
-        .skip(skip)
-        .limit(limitNum)
-        .populate("categoryId", "name image")
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ totalTicketsSold: -1 })
+            .skip(skip)
+            .limit(limitNum)
+            .populate("categoryId", "name image")
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -385,13 +395,15 @@ const getEventsByCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
     const { categoryId } = req.params;
     const { pageNum, limitNum, skip } = getPagination(req);
     const filter = yield buildPublicFilter({ categoryId });
-    const events = yield events_model_1.default.find(filter)
-        .sort({ startDate: 1 })
-        .skip(skip)
-        .limit(limitNum)
-        .populate("categoryId", "name image")
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ startDate: 1 })
+            .skip(skip)
+            .limit(limitNum)
+            .populate("categoryId", "name image")
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -412,13 +424,15 @@ const getEventsByLanguage = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
     const filter = yield buildPublicFilter({
         eventLanguage: { $regex: eventLanguage, $options: "i" },
     });
-    const events = yield events_model_1.default.find(filter)
-        .sort({ startDate: 1 })
-        .skip(skip)
-        .limit(limitNum)
-        .populate("categoryId", "name image")
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ startDate: 1 })
+            .skip(skip)
+            .limit(limitNum)
+            .populate("categoryId", "name image")
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -436,12 +450,14 @@ const getEventsByLanguage = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
 const getHomeBannerEvents = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { pageNum, limitNum, skip } = getPagination(req);
     const filter = yield buildPublicFilter({ homeBanner: true });
-    const events = yield events_model_1.default.find(filter)
-        .sort({ order: 1, startDate: 1 })
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ order: 1, startDate: 1 })
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -467,12 +483,14 @@ const getEventsByHomeSection = (0, catchAsync_1.catchAsync)((req, res) => __awai
     if (sectionType)
         extra.sectionType = sectionType;
     const filter = yield buildPublicFilter(extra);
-    const events = yield events_model_1.default.find(filter)
-        .sort({ order: 1, startDate: 1 })
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield events_model_1.default.countDocuments(filter);
+    const [events, total] = yield Promise.all([
+        events_model_1.default.find(filter)
+            .sort({ order: 1, startDate: 1 })
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        events_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,

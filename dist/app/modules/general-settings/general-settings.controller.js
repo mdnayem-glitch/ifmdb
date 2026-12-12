@@ -12,6 +12,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.updateGeneralSettings = exports.getGeneralSettings = void 0;
 const general_settings_model_1 = require("./general-settings.model");
 const general_settings_validation_1 = require("./general-settings.validation");
+const lean_1 = require("../../utils/lean");
 // Upload field names that map 1:1 to model fields
 const FILE_FIELDS = [
     "logo",
@@ -21,7 +22,7 @@ const FILE_FIELDS = [
 ];
 const getGeneralSettings = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        let settings = yield general_settings_model_1.GeneralSettings.findOne();
+        let settings = (0, lean_1.formatISTTimestamps)(yield general_settings_model_1.GeneralSettings.findOne().lean({ defaults: true }));
         if (!settings) {
             settings = yield general_settings_model_1.GeneralSettings.create({});
         }

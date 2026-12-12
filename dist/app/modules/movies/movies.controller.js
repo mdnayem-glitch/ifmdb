@@ -23,6 +23,7 @@ const sendResponse_1 = require("../../utils/sendResponse");
 const movieCategory_model_1 = require("./movieCategory.model");
 const vendor_block_util_1 = require("../vendor/vendor-block.util");
 const subscription_util_1 = require("../vendor/subscription.util");
+const refCache_1 = require("../../utils/refCache");
 // ===================== Category image upload =====================
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const CATEGORY_FOLDER = "moviemart/categories";
@@ -50,14 +51,18 @@ const uploadCategoryImg = (req, res, next) => {
         });
     });
 };
-// Configured on use, so environment variables are already loaded
+// Configured once on first use (avoid calling cloudinary.config on every request)
+let cloudinaryConfigured = false;
 const getCloudinary = () => {
-    cloudinary_1.v2.config({
-        cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-        api_key: process.env.CLOUDINARY_API_KEY,
-        api_secret: process.env.CLOUDINARY_API_SECRET,
-        secure: true,
-    });
+    if (!cloudinaryConfigured) {
+        cloudinary_1.v2.config({
+            cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+            api_key: process.env.CLOUDINARY_API_KEY,
+            api_secret: process.env.CLOUDINARY_API_SECRET,
+            secure: true,
+        });
+        cloudinaryConfigured = true;
+    }
     return cloudinary_1.v2;
 };
 const uploadToCloudinary = (buffer) => new Promise((resolve, reject) => {
@@ -119,12 +124,22 @@ const REF_FIELDS = ["homeSection", "homeSectionTitle", "category"];
 // Multiselect reference fields (arrays of ObjectId)
 const MULTI_REF_FIELDS = ["PopularGenres", "PopularLanguages"];
 // "model" must match mongoose.model("<name>")
-const POPULATE_FIELDS = [
-    { path: "category", select: "title categoryImg" },
-    { path: "PopularGenres", model: "PopularGeners", select: "title img" },
-    { path: "PopularLanguages", model: "PopularLanguage", select: "title img" },
-    { path: "homeSection" },
-    { path: "homeSectionTitle" },
+const POPULATE_SPECS = [
+    { path: "category", model: "MovieCategory", select: "title categoryImg" },
+    {
+        path: "PopularGenres",
+        model: "PopularGeners",
+        select: "title img",
+        isArray: true,
+    },
+    {
+        path: "PopularLanguages",
+        model: "PopularLanguage",
+        select: "title img",
+        isArray: true,
+    },
+    { path: "homeSection", model: "SectionDivider" },
+    { path: "homeSectionTitle", model: "SectionTitle" },
 ];
 // Old movies can hold "" (or a single id) in reference fields. Populate would
 // look up _id "" and throw "Invalid _id: .", so bad values are removed first.
@@ -148,12 +163,13 @@ const cleanRefs = (doc) => {
     });
     return doc;
 };
-// Populates plain (lean) documents after cleaning their reference fields
+// Populates plain (lean) documents after cleaning their reference fields using
+// cached taxonomy/section maps (eliminates 5 redundant DB queries per list call).
 const populateSafe = (docs) => __awaiter(void 0, void 0, void 0, function* () {
     const list = Array.isArray(docs) ? docs : docs ? [docs] : [];
     list.forEach(cleanRefs);
     if (list.length > 0)
-        yield movies_model_1.default.populate(list, POPULATE_FIELDS);
+        yield (0, refCache_1.populateWithRefCache)(list, POPULATE_SPECS);
     return docs;
 });
 const DATE_FIELDS = ["visibleFrom", "visibleUntil"];
@@ -806,7 +822,7 @@ const getMovieCastCrew = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(vo
     if (rejectBadId(res, id))
         return;
     const { role } = req.query;
-    const movie = yield movies_model_1.default.findById(id).select("castCrew title");
+    const movie = yield movies_model_1.default.findById(id).select("castCrew title").lean();
     if (!movie) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
@@ -869,6 +885,7 @@ const createMovieCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
         yield removeFromCloudinary(imageUrl);
         throw error;
     }
+    (0, refCache_1.invalidateRefCache)("MovieCategory");
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.CREATED,
         success: true,
@@ -878,9 +895,11 @@ const createMovieCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
 }));
 // Get all movie categories
 const getAllMovieCategories = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    const categories = yield movieCategory_model_1.MovieCategory.find({ isDeleted: false }).sort({
+    const categories = yield movieCategory_model_1.MovieCategory.find({ isDeleted: false })
+        .sort({
         createdAt: -1,
-    });
+    })
+        .lean({ defaults: true });
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -893,7 +912,10 @@ const getMovieCategoryById = (0, catchAsync_1.catchAsync)((req, res) => __awaite
     const { id } = req.params;
     if (rejectBadId(res, id, "category"))
         return;
-    const category = yield movieCategory_model_1.MovieCategory.findOne({ _id: id, isDeleted: false });
+    const category = yield movieCategory_model_1.MovieCategory.findOne({
+        _id: id,
+        isDeleted: false,
+    }).lean({ defaults: true });
     if (!category) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
@@ -961,6 +983,7 @@ const updateMovieCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
     // Delete the replaced image from Cloudinary
     if (file)
         yield removeFromCloudinary(current.categoryImg);
+    (0, refCache_1.invalidateRefCache)("MovieCategory");
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -982,6 +1005,7 @@ const deleteMovieCategory = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
             data: null,
         });
     }
+    (0, refCache_1.invalidateRefCache)("MovieCategory");
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,

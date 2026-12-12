@@ -54,4 +54,5 @@ const SubscriptionPlanSchema = new mongoose_1.Schema({
         },
     },
 });
+SubscriptionPlanSchema.index({ isDeleted: 1, createdAt: -1 });
 exports.SubscriptionPlan = mongoose_1.default.model('SubscriptionPlan', SubscriptionPlanSchema);

@@ -23,9 +23,18 @@ if (fs_1.default.existsSync(envLocalPath)) {
     });
 }
 exports.default = {
-    port: process.env.PORT,
+    port: process.env.PORT || 8080,
     database_url: process.env.DATABASE_URL,
     api_base_url: ((_a = process.env.API_BASE_URL) === null || _a === void 0 ? void 0 : _a.replace(/\/$/, '')) ||
         `http://localhost:${process.env.PORT || 8080}`,
     node_env: process.env.NODE_ENV || 'development',
+    mongo_max_pool: Number(process.env.MONGO_MAX_POOL || 20),
+    mongo_min_pool: Number(process.env.MONGO_MIN_POOL || 2),
+    mongo_auto_index: process.env.MONGO_AUTO_INDEX !== undefined
+        ? process.env.MONGO_AUTO_INDEX === 'true'
+        : (process.env.NODE_ENV || 'development') !== 'production',
+    enable_swagger: process.env.ENABLE_SWAGGER !== 'false',
+    cache_enabled: process.env.CACHE_ENABLED !== 'false',
+    auth_cache_enabled: process.env.AUTH_CACHE_ENABLED !== 'false',
+    slow_request_ms: Number(process.env.SLOW_REQUEST_MS || 500),
 };

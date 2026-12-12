@@ -26,6 +26,8 @@ const PopularGenersSchema: Schema = new Schema(
   },
 );
 
+PopularGenersSchema.index({ status: 1, createdAt: 1 });
+
 export const PopularGeners = mongoose.model<IPopularGeners>(
   "PopularGeners",
   PopularGenersSchema,

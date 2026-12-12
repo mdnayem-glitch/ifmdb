@@ -6,6 +6,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = __importDefault(require("express"));
 const section_settings_controller_1 = require("./section-settings.controller");
 const authMiddleware_1 = require("../../middlewares/authMiddleware");
+const cache_1 = require("../../middlewares/cache");
 const router = express_1.default.Router();
 // ==================== PUBLIC ROUTES ====================
 /**
@@ -18,7 +19,7 @@ const router = express_1.default.Router();
  *       200:
  *         description: Section settings retrieved successfully
  */
-router.get('/', section_settings_controller_1.SectionSettingsController.getAllSectionSettings);
+router.get('/', (0, cache_1.cachePublicGet)({ ttlSec: 60, tags: ['section-settings'] }), section_settings_controller_1.SectionSettingsController.getAllSectionSettings);
 // ==================== SECTION DIVIDER ROUTES (Admin Only) ====================
 /**
  * @swagger

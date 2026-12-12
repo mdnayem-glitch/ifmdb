@@ -344,8 +344,7 @@ const getAllEventBookings = catchAsync(async (req: Request, res: Response) => {
 
   // Role-based filtering: Vendors only see bookings for their own events
   if (user && user.role === 'vendor') {
-    const vendorEvents = await Event.find({ vendorId: user._id }).select('_id');
-    const eventIds = vendorEvents.map(e => e._id);
+    const eventIds = await Event.find({ vendorId: user._id }).distinct('_id');
     filter.eventId = { $in: eventIds };
   }
 
@@ -358,13 +357,16 @@ const getAllEventBookings = catchAsync(async (req: Request, res: Response) => {
   const sortOptions: any = {};
   sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
 
-  const bookings = await EventBooking.find(filter)
-    .populate('userId', 'name email phone')
-    .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses')
-    .sort(sortOptions)
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
+  const [bookings, total] = await Promise.all([
+    EventBooking.find(filter)
+      .populate('userId', 'name email phone')
+      .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses')
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    EventBooking.countDocuments(filter),
+  ]);
 
   // Attach matching e-ticket (for pass usage history & QR display) to each booking.
   const bookingIds = bookings.map((b: any) => b._id);
@@ -380,8 +382,6 @@ const getAllEventBookings = catchAsync(async (req: Request, res: Response) => {
       b.eTicket = byBooking.get(String(b._id)) || null;
     });
   }
-
-  const total = await EventBooking.countDocuments(filter);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,

@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { FAQ } from "./faq.model";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 import { faqValidation, faqUpdateValidation } from "./faq.validation";
 import { appError } from "../../errors/appError";
 import { aiService } from "../../services/aiService";
@@ -56,7 +57,11 @@ export const getAllFAQs = async (
       filter.category = category;
     }
     
-    const faqs = await FAQ.find(filter).sort({ order: 1, createdAt: -1 });
+    const faqs = formatISTTimestampsList(
+      await FAQ.find(filter)
+        .sort({ order: 1, createdAt: -1 })
+        .lean({ defaults: true }),
+    );
     
     if (faqs.length === 0) {
       res.json({
@@ -85,10 +90,12 @@ export const getFAQById = async (
   next: NextFunction
 ) => {
   try {
-    const faq = await FAQ.findOne({ 
-      _id: req.params.id, 
-      isDeleted: false 
-    });
+    const faq = formatISTTimestamps(
+      await FAQ.findOne({
+        _id: req.params.id,
+        isDeleted: false,
+      }).lean({ defaults: true }),
+    );
     
     if (!faq) {
       return next(new appError("FAQ not found", 404));

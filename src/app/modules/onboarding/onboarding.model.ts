@@ -49,4 +49,6 @@ const OnboardingSchema: Schema = new Schema(
   }
 );
 
+OnboardingSchema.index({ isDeleted: 1, createdAt: -1 });
+
 export const Onboarding = mongoose.model<IOnboarding>('Onboarding', OnboardingSchema);

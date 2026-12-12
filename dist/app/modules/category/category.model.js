@@ -59,4 +59,5 @@ const CategorySchema = new mongoose_1.Schema({
         }
     }
 });
+CategorySchema.index({ isDeleted: 1, createdAt: -1 });
 exports.Category = mongoose_1.default.model('Category', CategorySchema);

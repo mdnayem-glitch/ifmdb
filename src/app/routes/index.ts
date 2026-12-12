@@ -1,4 +1,4 @@
-import { Router } from "express";
+import { Router, RequestHandler } from "express";
 import { authRouter } from "../modules/auth/auth.routes";
 import { categoryRouter } from "../modules/category/category.routes";
 import { bannerRouter } from "../modules/banner/banner.routes";
@@ -41,59 +41,63 @@ import { feedbackRouter } from "../modules/feedback/feedback.routes";
 import { popularLanguageRouter } from "../modules/popularLanguages/popularLanguage.routes";
 import { popularGenersRouter } from "../modules/popular-geners/popularGeners.routes";
 import { reactionRouter } from "../modules/reaction/reaction.route";
+import { cachePublicRouter, invalidateOnWrite } from "../middlewares/cache";
 
 const router = Router();
-const moduleRoutes = [
+
+interface ModuleRoute {
+  path: string;
+  route: Router;
+  middleware?: RequestHandler;
+}
+
+const moduleRoutes: ModuleRoute[] = [
   {
     path: "/auth",
     route: authRouter,
   },
-
   {
     path: "/categories",
     route: categoryRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["categories"] }),
   },
-
   {
     path: "/contracts",
     route: contractRouter,
   },
-
   {
     path: "/banners",
     route: bannerRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["banners"] }),
   },
-
   {
     path: "/advertisements",
     route: advertiseRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["advertisements"] }),
   },
-
   {
     path: "/help-center",
     route: helpCenterRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["help-center"] }),
   },
-
   {
     path: "/general-settings",
     route: generalSettingsRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["general-settings"] }),
   },
-
   {
     path: "/onboarding",
     route: onboardingRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["onboarding"] }),
   },
-
   {
     path: "/inquiries",
     route: inquiryRouter,
   },
-
   {
     path: "/save-cards",
     route: saveCardRouter,
   },
-
   {
     path: "/feedback",
     route: feedbackRouter,
@@ -101,84 +105,102 @@ const moduleRoutes = [
   {
     path: "/faqs",
     route: faqRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["faqs"] }),
   },
-
   {
     path: "/privacy-policy",
     route: privacyPolicyRouter,
+    middleware: cachePublicRouter({ ttlSec: 120, tags: ["privacy-policy"] }),
   },
-
   {
     path: "/terms-condition",
     route: TermsConditionRouter,
+    middleware: cachePublicRouter({ ttlSec: 120, tags: ["terms-condition"] }),
   },
-
   {
     path: "/cancellation-refund",
     route: CancellationRefundRouter,
+    middleware: cachePublicRouter({ ttlSec: 120, tags: ["cancellation-refund"] }),
   },
-
   {
     path: "/partner-terms",
     route: PartnerTermsRouter,
+    middleware: cachePublicRouter({ ttlSec: 120, tags: ["partner-terms"] }),
   },
-
   {
     path: "/about-us",
     route: AboutUsRouter,
+    middleware: cachePublicRouter({ ttlSec: 120, tags: ["about-us"] }),
   },
-
   {
     path: "/contact-us",
     route: ContactUsRouter,
+    middleware: cachePublicRouter({ ttlSec: 120, tags: ["contact-us"] }),
   },
-
   {
     path: "/help-support",
     route: helpSupportRouter,
+    middleware: cachePublicRouter({ ttlSec: 120, tags: ["help-support"] }),
   },
-
   {
     path: "/blogs",
     route: blogRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["blogs"] }),
   },
-
   {
     path: "/upload",
     route: uploadRouter,
   },
-
   {
     path: "/events",
     route: eventRouter,
+    middleware: invalidateOnWrite({
+      tags: ["events"],
+      invalidateDashboard: true,
+    }),
   },
-
   {
     path: "/event-categories",
     route: eventCategoryRouter,
+    middleware: cachePublicRouter(
+      { ttlSec: 60, tags: ["event-categories"] },
+      { tags: ["event-categories", "events"] },
+    ),
   },
-
   {
     path: "/movies",
     route: movieRouter,
+    middleware: invalidateOnWrite({
+      tags: ["movies"],
+      refModels: ["MovieCategory"],
+      invalidateDashboard: true,
+    }),
   },
-
   {
     path: "/booking",
     route: bookingRouter,
   },
-
   {
     path: "/subscription-plans",
     route: subscriptionPlanRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["subscription-plans"] }),
   },
   {
     path: "/vendors",
     route: vendorRouter,
+    middleware: invalidateOnWrite({
+      tags: ["movies", "events", "watch-videos"],
+      invalidateDashboard: true,
+    }),
   },
   {
     path: "/watch-videos",
     route: watchVideosRouter,
+    middleware: invalidateOnWrite({
+      tags: ["watch-videos"],
+      refModels: ["WatchVideoCategory"],
+      invalidateDashboard: true,
+    }),
   },
   {
     path: "/cloudflare-stream",
@@ -187,6 +209,10 @@ const moduleRoutes = [
   {
     path: "/wallet",
     route: walletRouter,
+    middleware: invalidateOnWrite({
+      tags: [],
+      invalidateDashboard: true,
+    }),
   },
   {
     path: "/notifications",
@@ -195,14 +221,26 @@ const moduleRoutes = [
   {
     path: "/section-settings",
     route: sectionSettingsRouter,
+    middleware: invalidateOnWrite({
+      tags: ["section-settings", "movies", "events", "watch-videos"],
+      refModels: ["SectionDivider", "SectionTitle"],
+    }),
   },
   {
     path: "/payment/ccavenue",
     route: ccavenuePaymentRouter,
+    middleware: invalidateOnWrite({
+      tags: ["events", "watch-videos"],
+      invalidateDashboard: true,
+    }),
   },
   {
     path: "/payments",
     route: iapPaymentRouter,
+    middleware: invalidateOnWrite({
+      tags: ["events", "watch-videos"],
+      invalidateDashboard: true,
+    }),
   },
   {
     path: "/watchlist",
@@ -215,22 +253,43 @@ const moduleRoutes = [
   {
     path: "/homepage-categories",
     route: homepageCategoryRouter,
+    middleware: cachePublicRouter({ ttlSec: 60, tags: ["homepage-categories"] }),
   },
   {
     path: "/event-participation-types",
     route: eventParticipationTypeRouter,
+    middleware: invalidateOnWrite({
+      tags: ["event-participation-types", "events"],
+    }),
   },
   {
     path: "/event-types",
     route: eventTypeRouter,
+    middleware: invalidateOnWrite({
+      tags: ["event-types", "events"],
+    }),
   },
   {
     path: "/popular-languages",
     route: popularLanguageRouter,
+    middleware: cachePublicRouter(
+      { ttlSec: 60, tags: ["popular-languages"] },
+      {
+        tags: ["popular-languages", "movies", "watch-videos"],
+        refModels: ["PopularLanguage"],
+      },
+    ),
   },
   {
     path: "/popular-geners",
     route: popularGenersRouter,
+    middleware: cachePublicRouter(
+      { ttlSec: 60, tags: ["popular-geners"] },
+      {
+        tags: ["popular-geners", "movies", "watch-videos"],
+        refModels: ["PopularGeners"],
+      },
+    ),
   },
   {
     path: "/reactions",
@@ -238,6 +297,12 @@ const moduleRoutes = [
   },
 ];
 
-moduleRoutes.forEach((route) => router.use(route.path, route.route));
+moduleRoutes.forEach(({ path, route, middleware }) => {
+  if (middleware) {
+    router.use(path, middleware, route);
+  } else {
+    router.use(path, route);
+  }
+});
 
 export default router;

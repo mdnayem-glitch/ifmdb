@@ -284,8 +284,7 @@ const getAllEventBookings = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
         filter.bookingStatus = bookingStatus;
     // Role-based filtering: Vendors only see bookings for their own events
     if (user && user.role === 'vendor') {
-        const vendorEvents = yield events_model_1.default.find({ vendorId: user._id }).select('_id');
-        const eventIds = vendorEvents.map(e => e._id);
+        const eventIds = yield events_model_1.default.find({ vendorId: user._id }).distinct('_id');
         filter.eventId = { $in: eventIds };
     }
     if (startDate || endDate) {
@@ -297,13 +296,16 @@ const getAllEventBookings = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
     }
     const sortOptions = {};
     sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-    const bookings = yield event_booking_model_1.EventBooking.find(filter)
-        .populate('userId', 'name email phone')
-        .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses')
-        .sort(sortOptions)
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
+    const [bookings, total] = yield Promise.all([
+        event_booking_model_1.EventBooking.find(filter)
+            .populate('userId', 'name email phone')
+            .populate('eventId', 'title posterImage startDate endDate startTime location ticketPrice eventPasses')
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        event_booking_model_1.EventBooking.countDocuments(filter),
+    ]);
     // Attach matching e-ticket (for pass usage history & QR display) to each booking.
     const bookingIds = bookings.map((b) => b._id);
     if (bookingIds.length > 0) {
@@ -316,7 +318,6 @@ const getAllEventBookings = (0, catchAsync_1.catchAsync)((req, res) => __awaiter
             b.eTicket = byBooking.get(String(b._id)) || null;
         });
     }
-    const total = yield event_booking_model_1.EventBooking.countDocuments(filter);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,

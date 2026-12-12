@@ -5,6 +5,7 @@ import {
   popularGenersValidation,
   updatePopularGenersValidation,
 } from "./popularGeners.validation";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 
 const notFound = (res: Response) =>
   res.status(404).json({
@@ -36,7 +37,11 @@ export const getPopularGenerss = async (
     const filter =
       req.query.all === "true" ? {} : { status: { $ne: "inactive" } };
 
-    const geners = await PopularGeners.find(filter).sort({ createdAt: 1 });
+    const geners = formatISTTimestampsList(
+      await PopularGeners.find(filter)
+        .sort({ createdAt: 1 })
+        .lean({ defaults: true }),
+    );
     res.json({
       success: true,
       statusCode: 200,
@@ -58,7 +63,9 @@ export const getPopularGenersById = async (
     const { id } = req.params;
     if (!mongoose.isValidObjectId(id)) return invalidId(res);
 
-    const gener = await PopularGeners.findById(id);
+    const gener = formatISTTimestamps(
+      await PopularGeners.findById(id).lean({ defaults: true }),
+    );
     if (!gener) return notFound(res);
 
     res.json({

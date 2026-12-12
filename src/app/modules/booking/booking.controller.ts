@@ -61,13 +61,14 @@ const getAllCinemas = catchAsync(async (req: Request, res: Response) => {
   const sortOptions: any = {};
   sortOptions[sortBy as string] = sortOrder === 'desc' ? -1 : 1;
 
-  const cinemas = await Cinema.find(filter)
-    .sort(sortOptions)
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  const total = await Cinema.countDocuments(filter);
+  const [cinemas, total] = await Promise.all([
+    Cinema.find(filter)
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Cinema.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -85,7 +86,7 @@ const getAllCinemas = catchAsync(async (req: Request, res: Response) => {
 
 const getCinemaById = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const cinema = await Cinema.findById(id);
+  const cinema = await Cinema.findById(id).lean({ defaults: true });
   
   if (!cinema) {
     return sendResponse(res, {
@@ -224,19 +225,24 @@ const getAllShowtimes = catchAsync(async (req: Request, res: Response) => {
   const sortOptions: any = {};
   sortOptions[sortBy as string] = sortOrder === 'desc' ? -1 : 1;
 
-  let showtimes = await Showtime.find(filter)
-    .populate('movieId', 'title posterUrl duration')
-    .populate({
-      path: 'hallId',
-      populate: {
-        path: 'cinemaId',
-        select: 'name address city'
-      }
-    })
-    .sort(sortOptions)
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
+  const [rawShowtimes, total] = await Promise.all([
+    Showtime.find(filter)
+      .populate('movieId', 'title posterUrl duration')
+      .populate({
+        path: 'hallId',
+        populate: {
+          path: 'cinemaId',
+          select: 'name address city'
+        }
+      })
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Showtime.countDocuments(filter),
+  ]);
+
+  let showtimes = rawShowtimes;
 
   // Filter by city if provided
   if (city) {
@@ -244,8 +250,6 @@ const getAllShowtimes = catchAsync(async (req: Request, res: Response) => {
       showtime.hallId?.cinemaId?.city?.toLowerCase().includes((city as string).toLowerCase())
     );
   }
-
-  const total = await Showtime.countDocuments(filter);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -272,7 +276,8 @@ const getShowtimeById = catchAsync(async (req: Request, res: Response) => {
         path: 'cinemaId',
         select: 'name address city phone facilities'
       }
-    });
+    })
+    .lean({ defaults: true });
   
   if (!showtime) {
     return sendResponse(res, {

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import { GeneralSettings } from "./general-settings.model";
 import { generalSettingsValidation } from "./general-settings.validation";
+import { formatISTTimestamps } from "../../utils/lean";
 
 // Upload field names that map 1:1 to model fields
 const FILE_FIELDS = [
@@ -18,7 +19,9 @@ export const getGeneralSettings = async (
   next: NextFunction,
 ) => {
   try {
-    let settings = await GeneralSettings.findOne();
+    let settings: any = formatISTTimestamps(
+      await GeneralSettings.findOne().lean({ defaults: true }),
+    );
     if (!settings) {
       settings = await GeneralSettings.create({});
     }

@@ -41,4 +41,5 @@ const MovieCategorySchema = new mongoose_1.Schema({
     status: { type: String, enum: ["active", "inactive"], default: "active" },
     isDeleted: { type: Boolean, default: false },
 }, { timestamps: true });
+MovieCategorySchema.index({ isDeleted: 1, createdAt: -1 });
 exports.MovieCategory = mongoose_1.default.model("MovieCategory", MovieCategorySchema);

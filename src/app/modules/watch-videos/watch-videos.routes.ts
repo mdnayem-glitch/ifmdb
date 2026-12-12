@@ -4,6 +4,17 @@ import { RazorpayVideoPaymentController } from "./razorpay-payment.controller";
 import validateRequest from "../../middlewares/validateRequest";
 import { WatchVideoValidation } from "./watch-videos.validation";
 import { auth, optionalAuth } from "../../middlewares/authMiddleware";
+import { cachePublicGet } from "../../middlewares/cache";
+
+const cacheWatchVideoList = cachePublicGet({
+  ttlSec: 20,
+  tags: ["watch-videos"],
+  bypassPrivileged: true,
+});
+const cacheWatchVideoCategories = cachePublicGet({
+  ttlSec: 60,
+  tags: ["watch-videos"],
+});
 
 const router = express.Router();
 
@@ -568,6 +579,7 @@ router.get(
  */
 router.get(
   "/channels/:channelId/videos",
+  cacheWatchVideoList,
   WatchVideoController.getVideosByChannel,
 );
 
@@ -704,7 +716,7 @@ router.post(
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideoCategory'
  */
-router.get("/categories", WatchVideoController.getAllCategories);
+router.get("/categories", cacheWatchVideoCategories, WatchVideoController.getAllCategories);
 
 /**
  * @swagger
@@ -1013,6 +1025,7 @@ router.post(
 router.get(
   "/",
   optionalAuth(),
+  cacheWatchVideoList,
   validateRequest(WatchVideoValidation.getWatchVideosValidation),
   WatchVideoController.getAllWatchVideos,
 );
@@ -1053,7 +1066,7 @@ router.get(
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideo'
  */
-router.get("/featured", WatchVideoController.getFeaturedVideos);
+router.get("/featured", cacheWatchVideoList, WatchVideoController.getFeaturedVideos);
 
 /**
  * @swagger
@@ -1097,7 +1110,7 @@ router.get("/featured", WatchVideoController.getFeaturedVideos);
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideo'
  */
-router.get("/trending", WatchVideoController.getTrendingVideos);
+router.get("/trending", cacheWatchVideoList, WatchVideoController.getTrendingVideos);
 
 /**
  * @swagger
@@ -1135,7 +1148,7 @@ router.get("/trending", WatchVideoController.getTrendingVideos);
  *                   items:
  *                     $ref: '#/components/schemas/WatchVideo'
  */
-router.get("/recommended", WatchVideoController.getRecommendedVideos);
+router.get("/recommended", cacheWatchVideoList, WatchVideoController.getRecommendedVideos);
 
 /**
  * @swagger
@@ -1659,7 +1672,7 @@ router.post(
  *                     pagination:
  *                       type: object
  */
-router.get("/:videoId/reviews", WatchVideoController.getVideoReviews);
+router.get("/:videoId/reviews", cacheWatchVideoList, WatchVideoController.getVideoReviews);
 
 // ==================== LIKE ROUTES ====================
 

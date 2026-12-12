@@ -99,4 +99,7 @@ const VendorApplicationSchema = new mongoose_1.Schema({
 }, { timestamps: true });
 VendorApplicationSchema.index({ email: 1, status: 1 });
 VendorApplicationSchema.index({ userId: 1, status: 1 });
+VendorApplicationSchema.index({ isDeleted: 1, status: 1, vendorUserId: 1 });
+VendorApplicationSchema.index({ vendorUserId: 1, isDeleted: 1 });
+VendorApplicationSchema.index({ status: 1, createdAt: -1 });
 exports.VendorApplication = mongoose_1.default.model('VendorApplication', VendorApplicationSchema);

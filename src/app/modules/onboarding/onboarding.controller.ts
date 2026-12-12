@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from 'express';
 import { Onboarding } from './onboarding.model';
+import { formatISTTimestamps, formatISTTimestampsList } from '../../utils/lean';
 import { onboardingCreateValidation, onboardingUpdateValidation } from './onboarding.validation';
 import { appError } from '../../errors/appError';
 
@@ -51,7 +52,11 @@ export const getAllOnboarding = async (req: Request, res: Response, next: NextFu
     if (status && ['active', 'inactive'].includes(status)) {
       filter.status = status;
     }
-    const items = await Onboarding.find(filter).sort({ createdAt: -1 });
+    const items = formatISTTimestampsList(
+      await Onboarding.find(filter)
+        .sort({ createdAt: -1 })
+        .lean({ defaults: true }),
+    );
 
     res.json({
       success: true,
@@ -66,7 +71,11 @@ export const getAllOnboarding = async (req: Request, res: Response, next: NextFu
 
 export const getOnboardingById = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const item = await Onboarding.findOne({ _id: req.params.id, isDeleted: false });
+    const item = formatISTTimestamps(
+      await Onboarding.findOne({ _id: req.params.id, isDeleted: false }).lean({
+        defaults: true,
+      }),
+    );
     if (!item) {
       next(new appError('Onboarding item not found', 404));
       return;

@@ -112,100 +112,76 @@ const getWalletStats = catchAsync(async (req: Request, res: Response) => {
 
   const now = new Date();
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay()));
+  const startOfWeek = new Date(now);
+  startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
   startOfWeek.setHours(0, 0, 0, 0);
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const startOfYear = new Date(now.getFullYear(), 0, 1);
 
-  // Get earnings for different periods
-  const [dailyEarnings, weeklyEarnings, monthlyEarnings, yearlyEarnings] = await Promise.all([
-    WalletTransaction.aggregate([
-      {
-        $match: {
-          userId: new mongoose.Types.ObjectId(user._id),
-          type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-          status: 'completed',
-          createdAt: { $gte: startOfDay }
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$netAmount' } } }
-    ]),
-    WalletTransaction.aggregate([
-      {
-        $match: {
-          userId: new mongoose.Types.ObjectId(user._id),
-          type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-          status: 'completed',
-          createdAt: { $gte: startOfWeek }
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$netAmount' } } }
-    ]),
-    WalletTransaction.aggregate([
-      {
-        $match: {
-          userId: new mongoose.Types.ObjectId(user._id),
-          type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-          status: 'completed',
-          createdAt: { $gte: startOfMonth }
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$netAmount' } } }
-    ]),
-    WalletTransaction.aggregate([
-      {
-        $match: {
-          userId: new mongoose.Types.ObjectId(user._id),
-          type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-          status: 'completed',
-          createdAt: { $gte: startOfYear }
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$netAmount' } } }
-    ])
-  ]);
+  const userObjectId = new mongoose.Types.ObjectId(user._id);
 
-  // Get earnings by service type
-  const earningsByService = await WalletTransaction.aggregate([
-    {
-      $match: {
-        userId: new mongoose.Types.ObjectId(user._id),
-        type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-        status: 'completed'
-      }
-    },
-    {
-      $group: {
-        _id: '$serviceType',
-        total: { $sum: '$netAmount' },
-        count: { $sum: 1 }
-      }
-    }
-  ]);
-
-  // Get recent transactions
-  const recentTransactions = await WalletTransaction.find({ userId: user._id })
-    .sort({ createdAt: -1 })
-    .limit(10);
-
-  // Get pending withdrawals count and amount
-  const [pendingWithdrawals, pendingWithdrawalAmountAgg] = await Promise.all([
-    WithdrawalRequest.countDocuments({
-      userId: user._id,
-      status: { $in: ['pending', 'processing'] }
-    }),
+  // Consolidate 8 sequential queries into 3 parallel queries
+  const [txFacetResult, recentTransactions, pendingWithdrawalAgg] = await Promise.all([
+    WalletTransaction.aggregate([
+      {
+        $match: {
+          userId: userObjectId,
+          type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
+          status: 'completed',
+        },
+      },
+      {
+        $facet: {
+          periods: [
+            {
+              $group: {
+                _id: null,
+                daily: {
+                  $sum: { $cond: [{ $gte: ['$createdAt', startOfDay] }, '$netAmount', 0] },
+                },
+                weekly: {
+                  $sum: { $cond: [{ $gte: ['$createdAt', startOfWeek] }, '$netAmount', 0] },
+                },
+                monthly: {
+                  $sum: { $cond: [{ $gte: ['$createdAt', startOfMonth] }, '$netAmount', 0] },
+                },
+                yearly: {
+                  $sum: { $cond: [{ $gte: ['$createdAt', startOfYear] }, '$netAmount', 0] },
+                },
+              },
+            },
+          ],
+          byService: [
+            {
+              $group: {
+                _id: '$serviceType',
+                total: { $sum: '$netAmount' },
+                count: { $sum: 1 },
+              },
+            },
+          ],
+        },
+      },
+    ]),
+    WalletTransaction.find({ userId: user._id })
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean({ defaults: true }),
     WithdrawalRequest.aggregate([
       {
         $match: {
-          userId: new mongoose.Types.ObjectId(user._id),
+          userId: userObjectId,
           status: { $in: ['pending', 'processing'] },
-        }
+        },
       },
-      { $group: { _id: null, total: { $sum: '$amount' } } }
-    ])
+      { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$amount' } } },
+    ]),
   ]);
 
-  const pendingWithdrawalAmount = pendingWithdrawalAmountAgg[0]?.total || 0;
+  const periods = txFacetResult[0]?.periods?.[0] || {};
+  const earningsByService: any[] = txFacetResult[0]?.byService || [];
+  const pendingWithdrawals = pendingWithdrawalAgg[0]?.count || 0;
+  const pendingWithdrawalAmount = pendingWithdrawalAgg[0]?.total || 0;
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -214,10 +190,10 @@ const getWalletStats = catchAsync(async (req: Request, res: Response) => {
     data: {
       wallet,
       earnings: {
-        daily: dailyEarnings[0]?.total || 0,
-        weekly: weeklyEarnings[0]?.total || 0,
-        monthly: monthlyEarnings[0]?.total || 0,
-        yearly: yearlyEarnings[0]?.total || 0
+        daily: periods.daily || 0,
+        weekly: periods.weekly || 0,
+        monthly: periods.monthly || 0,
+        yearly: periods.yearly || 0,
       },
       earningsByService: earningsByService.reduce((acc: any, item: any) => {
         acc[item._id || 'other'] = { total: item.total, count: item.count };
@@ -1065,86 +1041,74 @@ const getAdminWalletStats = catchAsync(async (req: Request, res: Response) => {
   const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-  // Get platform earnings (admin's share from platform fees)
-  const [
-    totalPlatformEarnings,
-    dailyPlatformEarnings,
-    monthlyPlatformEarnings,
-    totalVendorPayouts,
-    pendingWithdrawals,
-    totalVendors
-  ] = await Promise.all([
+  // Consolidate platform fee + withdrawal aggregations into 3 parallel queries
+  const [txFacetResult, withdrawalAgg, totalVendors] = await Promise.all([
     WalletTransaction.aggregate([
+      { $match: { type: 'platform_fee', status: 'completed' } },
       {
-        $match: {
-          type: 'platform_fee',
-          status: 'completed'
-        }
+        $facet: {
+          totals: [
+            {
+              $group: {
+                _id: null,
+                total: { $sum: '$amount' },
+                daily: {
+                  $sum: { $cond: [{ $gte: ['$createdAt', startOfDay] }, '$amount', 0] },
+                },
+                monthly: {
+                  $sum: { $cond: [{ $gte: ['$createdAt', startOfMonth] }, '$amount', 0] },
+                },
+              },
+            },
+          ],
+          byService: [
+            {
+              $group: {
+                _id: '$serviceType',
+                total: { $sum: '$amount' },
+                count: { $sum: 1 },
+              },
+            },
+          ],
+        },
       },
-      { $group: { _id: null, total: { $sum: '$amount' } } }
-    ]),
-    WalletTransaction.aggregate([
-      {
-        $match: {
-          type: 'platform_fee',
-          status: 'completed',
-          createdAt: { $gte: startOfDay }
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$amount' } } }
-    ]),
-    WalletTransaction.aggregate([
-      {
-        $match: {
-          type: 'platform_fee',
-          status: 'completed',
-          createdAt: { $gte: startOfMonth }
-        }
-      },
-      { $group: { _id: null, total: { $sum: '$amount' } } }
     ]),
     WithdrawalRequest.aggregate([
+      { $match: { status: { $in: ['completed', 'pending'] } } },
       {
-        $match: { status: 'completed' }
+        $group: {
+          _id: null,
+          totalVendorPayouts: {
+            $sum: { $cond: [{ $eq: ['$status', 'completed'] }, '$amount', 0] },
+          },
+          pendingWithdrawals: {
+            $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] },
+          },
+        },
       },
-      { $group: { _id: null, total: { $sum: '$amount' } } }
     ]),
-    WithdrawalRequest.countDocuments({ status: 'pending' }),
-    Wallet.countDocuments({ userType: 'vendor' })
+    Wallet.countDocuments({ userType: 'vendor' }),
   ]);
 
-  // Platform fee breakdown by service
-  const platformFeeByService = await WalletTransaction.aggregate([
-    {
-      $match: {
-        type: 'platform_fee',
-        status: 'completed'
-      }
-    },
-    {
-      $group: {
-        _id: '$serviceType',
-        total: { $sum: '$amount' },
-        count: { $sum: 1 }
-      }
-    }
-  ]);
+  const totals = txFacetResult[0]?.totals?.[0] || {};
+  const platformFeeByService: any[] = txFacetResult[0]?.byService || [];
+  const w = withdrawalAgg[0] || {};
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
     message: 'Admin wallet stats retrieved successfully',
     data: {
-      totalPlatformEarnings: totalPlatformEarnings[0]?.total || 0,
-      dailyPlatformEarnings: dailyPlatformEarnings[0]?.total || 0,
-      monthlyPlatformEarnings: monthlyPlatformEarnings[0]?.total || 0,
-      totalVendorPayouts: totalVendorPayouts[0]?.total || 0,
-      pendingWithdrawals,
+      totalPlatformEarnings: totals.total || 0,
+      dailyPlatformEarnings: totals.daily || 0,
+      monthlyPlatformEarnings: totals.monthly || 0,
+      totalVendorPayouts: w.totalVendorPayouts || 0,
+      pendingWithdrawals: w.pendingWithdrawals || 0,
       totalVendors,
       platformFeeByService: platformFeeByService.reduce((acc: any, item: any) => {
         acc[item._id || 'other'] = { total: item.total, count: item.count };
         return acc;
-      }, {})
+      }, {}),
     },
   });
 });

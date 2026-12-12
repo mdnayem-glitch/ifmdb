@@ -16,6 +16,10 @@ exports.optionalAuth = exports.auth = void 0;
 const jsonwebtoken_1 = __importDefault(require("jsonwebtoken"));
 const auth_model_1 = require("../modules/auth/auth.model");
 const appError_1 = require("../errors/appError");
+const userCache_1 = require("../utils/userCache");
+const loadAuthUser = (userId) => (0, userCache_1.getCachedAuthUser)(userId, () => auth_model_1.User.findById(userId)
+    .select("-password -otp -otpExpires")
+    .lean({ defaults: true }));
 const auth = (...requiredRoles) => {
     return (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
         var _a;
@@ -27,10 +31,8 @@ const auth = (...requiredRoles) => {
             }
             // Verify token
             const decoded = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET);
-            // Find user across different collections
-            let user = yield auth_model_1.User.findById(decoded.userId);
-            // await Staff.findById(decoded.userId) || 
-            // await AdminStaff.findById(decoded.userId);
+            // Fetch user (served from short-TTL LRU cache on warm hits)
+            const user = yield loadAuthUser(decoded.userId);
             if (!user) {
                 return next(new appError_1.appError("User not found", 401));
             }
@@ -62,8 +64,8 @@ const optionalAuth = () => {
             }
             // Verify token
             const decoded = jsonwebtoken_1.default.verify(token, process.env.JWT_SECRET);
-            // Find user
-            const user = yield auth_model_1.User.findById(decoded.userId);
+            // Find user (served from short-TTL LRU cache on warm hits)
+            const user = yield loadAuthUser(decoded.userId);
             if (user) {
                 // Attach user to request if found
                 req.user = user;

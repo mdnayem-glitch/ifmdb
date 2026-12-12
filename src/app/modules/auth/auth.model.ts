@@ -1,5 +1,6 @@
 import mongoose, { Document, Schema } from 'mongoose';
 import bcrypt from 'bcrypt';
+import { invalidateAuthUserCache, clearAuthUserCache } from '../../utils/userCache';
 
 
 // const MenuBookmarkSchema = new Schema({
@@ -74,7 +75,7 @@ const userSchema: Schema = new Schema(
   {
     name: { type: String }, 
     password: { type: String }, 
-    phone: { type: String, sparse: true }, // Removed unique - only email should be unique
+    phone: { type: String }, // Non-unique sparse index defined below via userSchema.index
     email: { type: String, sparse: true, unique: true }, 
     img: { type: String },
     role: { type: String, enum: ['admin','vendor', 'user'], default: 'user' },
@@ -140,9 +141,31 @@ userSchema.methods.compareOtp = function (otp: string): boolean {
 };
 
 
-// Add indexes
-// userSchema.index({ phone: 1 }, { unique: true, sparse: true });
-// userSchema.index({ email: 1 }, { unique: true, sparse: true });
-// userSchema.index({ googleId: 1 }, { unique: true, sparse: true });
+// Keep auth user LRU cache immediately consistent on any user write/delete
+userSchema.post('save', function (doc: any) {
+  if (doc?._id) invalidateAuthUserCache(doc._id);
+});
+userSchema.post('findOneAndUpdate', function (doc: any) {
+  if (doc?._id) invalidateAuthUserCache(doc._id);
+});
+userSchema.post('findOneAndDelete', function (doc: any) {
+  if (doc?._id) invalidateAuthUserCache(doc._id);
+});
+userSchema.post('updateOne', function () {
+  const id = (this as any).getQuery?.()?._id;
+  if (id) invalidateAuthUserCache(id);
+  else clearAuthUserCache();
+});
+userSchema.post('deleteOne', function () {
+  const id = (this as any).getQuery?.()?._id;
+  if (id) invalidateAuthUserCache(id);
+  else clearAuthUserCache();
+});
+
+// Indexes for fast login / OTP / dashboard queries
+// Non-unique sparse index on phone (intentionally non-unique — see scripts/drop-phone-index.ts)
+userSchema.index({ phone: 1 }, { sparse: true });
+userSchema.index({ role: 1, createdAt: -1 });
+userSchema.index({ createdAt: -1 });
 
 export const User = mongoose.model<IUser>('User', userSchema);

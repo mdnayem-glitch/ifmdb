@@ -3,6 +3,7 @@ import { Blog } from "./blog.model";
 import { blogValidation, updateBlogValidation } from "./blog.validation";
 import { appError } from "../../errors/appError";
 import { cloudinary } from "../../config/cloudinary";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 // import cloudinary from "../../config/cloudinary";
 
 // Get all blogs
@@ -25,7 +26,9 @@ export const getBlogs = async (
     }
     
     // Get blogs
-    const blogs = await Blog.find(query).sort({ createdAt: -1 });
+    const blogs = formatISTTimestampsList(
+      await Blog.find(query).sort({ createdAt: -1 }).lean({ defaults: true }),
+    );
 
     res.json({
       success: true,
@@ -49,8 +52,10 @@ export const getBlogById = async (
     const { id } = req.params;
     
     // Find blog
-    const blog = await Blog.findOne({ _id: id, isDeleted: false });
-    
+    const blog = formatISTTimestamps(
+      await Blog.findOne({ _id: id, isDeleted: false }).lean({ defaults: true }),
+    );
+
     if (!blog) {
       next(new appError("Blog not found", 404));
       return;

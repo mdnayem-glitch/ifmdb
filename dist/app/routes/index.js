@@ -46,6 +46,7 @@ const feedback_routes_1 = require("../modules/feedback/feedback.routes");
 const popularLanguage_routes_1 = require("../modules/popularLanguages/popularLanguage.routes");
 const popularGeners_routes_1 = require("../modules/popular-geners/popularGeners.routes");
 const reaction_route_1 = require("../modules/reaction/reaction.route");
+const cache_1 = require("../middlewares/cache");
 const router = (0, express_1.Router)();
 const moduleRoutes = [
     {
@@ -55,6 +56,7 @@ const moduleRoutes = [
     {
         path: "/categories",
         route: category_routes_1.categoryRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["categories"] }),
     },
     {
         path: "/contracts",
@@ -63,22 +65,27 @@ const moduleRoutes = [
     {
         path: "/banners",
         route: banner_routes_1.bannerRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["banners"] }),
     },
     {
         path: "/advertisements",
         route: advertise_routes_1.advertiseRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["advertisements"] }),
     },
     {
         path: "/help-center",
         route: help_center_routes_1.helpCenterRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["help-center"] }),
     },
     {
         path: "/general-settings",
         route: general_settings_routes_1.generalSettingsRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["general-settings"] }),
     },
     {
         path: "/onboarding",
         route: onboarding_routes_1.onboardingRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["onboarding"] }),
     },
     {
         path: "/inquiries",
@@ -95,38 +102,47 @@ const moduleRoutes = [
     {
         path: "/faqs",
         route: faq_routes_1.faqRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["faqs"] }),
     },
     {
         path: "/privacy-policy",
         route: privacy_policy_routes_1.privacyPolicyRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 120, tags: ["privacy-policy"] }),
     },
     {
         path: "/terms-condition",
         route: terms_condition_routes_1.TermsConditionRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 120, tags: ["terms-condition"] }),
     },
     {
         path: "/cancellation-refund",
         route: cancellation_refund_routes_1.CancellationRefundRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 120, tags: ["cancellation-refund"] }),
     },
     {
         path: "/partner-terms",
         route: partner_terms_routes_1.PartnerTermsRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 120, tags: ["partner-terms"] }),
     },
     {
         path: "/about-us",
         route: about_us_routes_1.AboutUsRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 120, tags: ["about-us"] }),
     },
     {
         path: "/contact-us",
         route: contact_us_routes_1.ContactUsRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 120, tags: ["contact-us"] }),
     },
     {
         path: "/help-support",
         route: help_support_routes_1.helpSupportRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 120, tags: ["help-support"] }),
     },
     {
         path: "/blogs",
         route: blog_routes_1.blogRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["blogs"] }),
     },
     {
         path: "/upload",
@@ -135,14 +151,24 @@ const moduleRoutes = [
     {
         path: "/events",
         route: events_routes_1.eventRouter,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["events"],
+            invalidateDashboard: true,
+        }),
     },
     {
         path: "/event-categories",
         route: event_category_routes_1.eventCategoryRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["event-categories"] }, { tags: ["event-categories", "events"] }),
     },
     {
         path: "/movies",
         route: movies_routes_1.movieRouter,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["movies"],
+            refModels: ["MovieCategory"],
+            invalidateDashboard: true,
+        }),
     },
     {
         path: "/booking",
@@ -151,14 +177,24 @@ const moduleRoutes = [
     {
         path: "/subscription-plans",
         route: subscription_plan_routes_1.subscriptionPlanRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["subscription-plans"] }),
     },
     {
         path: "/vendors",
         route: vendor_routes_1.vendorRouter,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["movies", "events", "watch-videos"],
+            invalidateDashboard: true,
+        }),
     },
     {
         path: "/watch-videos",
         route: watch_videos_routes_1.default,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["watch-videos"],
+            refModels: ["WatchVideoCategory"],
+            invalidateDashboard: true,
+        }),
     },
     {
         path: "/cloudflare-stream",
@@ -167,6 +203,10 @@ const moduleRoutes = [
     {
         path: "/wallet",
         route: wallet_routes_1.default,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: [],
+            invalidateDashboard: true,
+        }),
     },
     {
         path: "/notifications",
@@ -175,14 +215,26 @@ const moduleRoutes = [
     {
         path: "/section-settings",
         route: section_settings_routes_1.default,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["section-settings", "movies", "events", "watch-videos"],
+            refModels: ["SectionDivider", "SectionTitle"],
+        }),
     },
     {
         path: "/payment/ccavenue",
         route: ccavenue_payment_routes_1.default,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["events", "watch-videos"],
+            invalidateDashboard: true,
+        }),
     },
     {
         path: "/payments",
         route: iap_payment_routes_1.default,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["events", "watch-videos"],
+            invalidateDashboard: true,
+        }),
     },
     {
         path: "/watchlist",
@@ -195,27 +247,49 @@ const moduleRoutes = [
     {
         path: "/homepage-categories",
         route: homepage_category_routes_1.homepageCategoryRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["homepage-categories"] }),
     },
     {
         path: "/event-participation-types",
         route: event_participation_type_routes_1.eventParticipationTypeRouter,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["event-participation-types", "events"],
+        }),
     },
     {
         path: "/event-types",
         route: event_type_routes_1.eventTypeRouter,
+        middleware: (0, cache_1.invalidateOnWrite)({
+            tags: ["event-types", "events"],
+        }),
     },
     {
         path: "/popular-languages",
         route: popularLanguage_routes_1.popularLanguageRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["popular-languages"] }, {
+            tags: ["popular-languages", "movies", "watch-videos"],
+            refModels: ["PopularLanguage"],
+        }),
     },
     {
         path: "/popular-geners",
         route: popularGeners_routes_1.popularGenersRouter,
+        middleware: (0, cache_1.cachePublicRouter)({ ttlSec: 60, tags: ["popular-geners"] }, {
+            tags: ["popular-geners", "movies", "watch-videos"],
+            refModels: ["PopularGeners"],
+        }),
     },
     {
         path: "/reactions",
         route: reaction_route_1.reactionRouter,
     },
 ];
-moduleRoutes.forEach((route) => router.use(route.path, route.route));
+moduleRoutes.forEach(({ path, route, middleware }) => {
+    if (middleware) {
+        router.use(path, middleware, route);
+    }
+    else {
+        router.use(path, route);
+    }
+});
 exports.default = router;

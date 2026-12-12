@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { SubscriptionPlan } from './subscription-plan.model';
+import { formatISTTimestamps, formatISTTimestampsList } from '../../utils/lean';
 import { subscriptionPlanCreateValidation, subscriptionPlanUpdateValidation } from './subscription-plan.validation';
 import { appError } from '../../errors/appError';
 
@@ -20,7 +21,11 @@ export const createSubscriptionPlan = async (req: Request, res: Response, next: 
 
 export const getAllSubscriptionPlans = async (_req: Request, res: Response, next: NextFunction) => {
   try {
-    const data = await SubscriptionPlan.find({ isDeleted: false }).sort({ createdAt: -1 });
+    const data = formatISTTimestampsList(
+      await SubscriptionPlan.find({ isDeleted: false })
+        .sort({ createdAt: -1 })
+        .lean({ defaults: true }),
+    );
     res.json({ success: true, statusCode: 200, message: 'Subscription plans retrieved successfully', data });
   } catch (error) {
     next(error);
@@ -29,7 +34,11 @@ export const getAllSubscriptionPlans = async (_req: Request, res: Response, next
 
 export const getSubscriptionPlanById = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const plan = await SubscriptionPlan.findOne({ _id: req.params.id, isDeleted: false });
+    const plan = formatISTTimestamps(
+      await SubscriptionPlan.findOne({ _id: req.params.id, isDeleted: false }).lean({
+        defaults: true,
+      }),
+    );
     if (!plan) return next(new appError('Subscription plan not found', 404));
     res.json({ success: true, statusCode: 200, message: 'Subscription plan retrieved successfully', data: plan });
   } catch (error) {

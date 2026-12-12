@@ -11,6 +11,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.generateFAQAnswer = exports.deleteFAQById = exports.updateFAQById = exports.getFAQById = exports.getAllFAQs = exports.createFAQ = void 0;
 const faq_model_1 = require("./faq.model");
+const lean_1 = require("../../utils/lean");
 const faq_validation_1 = require("./faq.validation");
 const appError_1 = require("../../errors/appError");
 const aiService_1 = require("../../services/aiService");
@@ -53,7 +54,9 @@ const getAllFAQs = (req, res, next) => __awaiter(void 0, void 0, void 0, functio
         if (category) {
             filter.category = category;
         }
-        const faqs = yield faq_model_1.FAQ.find(filter).sort({ order: 1, createdAt: -1 });
+        const faqs = (0, lean_1.formatISTTimestampsList)(yield faq_model_1.FAQ.find(filter)
+            .sort({ order: 1, createdAt: -1 })
+            .lean({ defaults: true }));
         if (faqs.length === 0) {
             res.json({
                 success: true,
@@ -77,10 +80,10 @@ const getAllFAQs = (req, res, next) => __awaiter(void 0, void 0, void 0, functio
 exports.getAllFAQs = getAllFAQs;
 const getFAQById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const faq = yield faq_model_1.FAQ.findOne({
+        const faq = (0, lean_1.formatISTTimestamps)(yield faq_model_1.FAQ.findOne({
             _id: req.params.id,
-            isDeleted: false
-        });
+            isDeleted: false,
+        }).lean({ defaults: true }));
         if (!faq) {
             return next(new appError_1.appError("FAQ not found", 404));
         }

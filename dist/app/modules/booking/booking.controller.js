@@ -59,12 +59,14 @@ const getAllCinemas = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
     }
     const sortOptions = {};
     sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-    const cinemas = yield booking_model_1.Cinema.find(filter)
-        .sort(sortOptions)
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield booking_model_1.Cinema.countDocuments(filter);
+    const [cinemas, total] = yield Promise.all([
+        booking_model_1.Cinema.find(filter)
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        booking_model_1.Cinema.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -80,7 +82,7 @@ const getAllCinemas = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 
 }));
 const getCinemaById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    const cinema = yield booking_model_1.Cinema.findById(id);
+    const cinema = yield booking_model_1.Cinema.findById(id).lean({ defaults: true });
     if (!cinema) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,
@@ -181,24 +183,27 @@ const getAllShowtimes = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
     }
     const sortOptions = {};
     sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-    let showtimes = yield booking_model_1.Showtime.find(filter)
-        .populate('movieId', 'title posterUrl duration')
-        .populate({
-        path: 'hallId',
-        populate: {
-            path: 'cinemaId',
-            select: 'name address city'
-        }
-    })
-        .sort(sortOptions)
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
+    const [rawShowtimes, total] = yield Promise.all([
+        booking_model_1.Showtime.find(filter)
+            .populate('movieId', 'title posterUrl duration')
+            .populate({
+            path: 'hallId',
+            populate: {
+                path: 'cinemaId',
+                select: 'name address city'
+            }
+        })
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        booking_model_1.Showtime.countDocuments(filter),
+    ]);
+    let showtimes = rawShowtimes;
     // Filter by city if provided
     if (city) {
         showtimes = showtimes.filter((showtime) => { var _a, _b, _c; return (_c = (_b = (_a = showtime.hallId) === null || _a === void 0 ? void 0 : _a.cinemaId) === null || _b === void 0 ? void 0 : _b.city) === null || _c === void 0 ? void 0 : _c.toLowerCase().includes(city.toLowerCase()); });
     }
-    const total = yield booking_model_1.Showtime.countDocuments(filter);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -222,7 +227,8 @@ const getShowtimeById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(voi
             path: 'cinemaId',
             select: 'name address city phone facilities'
         }
-    });
+    })
+        .lean({ defaults: true });
     if (!showtime) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,

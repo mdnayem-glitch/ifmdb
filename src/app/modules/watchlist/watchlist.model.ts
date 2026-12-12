@@ -40,6 +40,7 @@ WatchlistSchema.index({ userId: 1, itemType: 1, itemId: 1 }, { unique: true });
 
 // Index for faster queries
 WatchlistSchema.index({ userId: 1, addedAt: -1 });
+WatchlistSchema.index({ userId: 1, itemType: 1, addedAt: -1 });
 
 export const Watchlist = mongoose.model<IWatchlistItem>(
   "Watchlist",

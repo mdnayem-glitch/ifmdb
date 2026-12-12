@@ -5,6 +5,7 @@ import {
   popularLanguageValidation,
   updatePopularLanguageValidation,
 } from "./popularLanguage.validation";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 
 const notFound = (res: Response) =>
   res.status(404).json({
@@ -36,9 +37,11 @@ export const getPopularLanguages = async (
     const filter =
       req.query.all === "true" ? {} : { status: { $ne: "inactive" } };
 
-    const languages = await PopularLanguage.find(filter).sort({
-      createdAt: 1,
-    });
+    const languages = formatISTTimestampsList(
+      await PopularLanguage.find(filter)
+        .sort({ createdAt: 1 })
+        .lean({ defaults: true }),
+    );
     res.json({
       success: true,
       statusCode: 200,
@@ -60,7 +63,9 @@ export const getPopularLanguageById = async (
     const { id } = req.params;
     if (!mongoose.isValidObjectId(id)) return invalidId(res);
 
-    const language = await PopularLanguage.findById(id);
+    const language = formatISTTimestamps(
+      await PopularLanguage.findById(id).lean({ defaults: true }),
+    );
     if (!language) return notFound(res);
 
     res.json({

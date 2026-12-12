@@ -3,6 +3,7 @@ import { HomepageCategory } from "./homepage-category.model";
 import { homepageCategoryValidation, homepageCategoryUpdateValidation } from "./homepage-category.validation";
 import { appError } from "../../errors/appError";
 import { cloudinary } from "../../config/cloudinary";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 
 export const createHomepageCategory = async (
   req: Request,
@@ -61,7 +62,11 @@ export const getAllHomepageCategories = async (
       filter.isActive = true;
     }
     
-    const categories = await HomepageCategory.find(filter).sort({ order: 1, createdAt: -1 });
+    const categories = formatISTTimestampsList(
+      await HomepageCategory.find(filter)
+        .sort({ order: 1, createdAt: -1 })
+        .lean({ defaults: true }),
+    );
     
     if (categories.length === 0) {
        res.json({
@@ -91,10 +96,12 @@ export const getHomepageCategoryById = async (
   next: NextFunction
 ) => {
   try {
-    const category = await HomepageCategory.findOne({ 
-      _id: req.params.id, 
-      isDeleted: false 
-    });
+    const category = formatISTTimestamps(
+      await HomepageCategory.findOne({
+        _id: req.params.id,
+        isDeleted: false,
+      }).lean({ defaults: true }),
+    );
     
     if (!category) {
       return next(new appError("Homepage category not found", 404));

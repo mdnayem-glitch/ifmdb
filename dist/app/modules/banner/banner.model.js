@@ -75,4 +75,6 @@ const BannerSchema = new mongoose_1.Schema({
         },
     },
 });
+BannerSchema.index({ isDeleted: 1, isActive: 1, bannerType: 1, order: 1, createdAt: -1 });
+BannerSchema.index({ isDeleted: 1, order: 1, createdAt: -1 });
 exports.Banner = mongoose_1.default.model("Banner", BannerSchema);

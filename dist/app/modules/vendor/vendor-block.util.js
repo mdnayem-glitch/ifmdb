@@ -11,6 +11,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.getBlockedVendorUserIds = exports.invalidateBlockedVendorCache = void 0;
 const auth_model_1 = require("../auth/auth.model");
+const userCache_1 = require("../../utils/userCache");
 /**
  * Returns the list of _ids of users that an admin has blocked.
  * Content owned by these users (events.vendorId, movies.vendorId,
@@ -26,6 +27,7 @@ let cache = null;
 const CACHE_TTL_MS = 30 * 1000; // 30s
 const invalidateBlockedVendorCache = () => {
     cache = null;
+    (0, userCache_1.clearAuthUserCache)();
 };
 exports.invalidateBlockedVendorCache = invalidateBlockedVendorCache;
 const getBlockedVendorUserIds = () => __awaiter(void 0, void 0, void 0, function* () {

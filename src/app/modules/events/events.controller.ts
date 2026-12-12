@@ -182,13 +182,14 @@ const getAllEvents = catchAsync(async (req: Request, res: Response) => {
   sortOptions[sortBy as string] = sortOrder === "desc" ? -1 : 1;
   if (sortBy === "order") sortOptions.startDate = 1;
 
-  const events = await Event.find(filter)
-    .sort(sortOptions)
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  const total = await Event.countDocuments(filter);
+  const [events, total] = await Promise.all([
+    Event.find(filter)
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Event.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -209,7 +210,7 @@ const getEventById = catchAsync(async (req: Request, res: Response) => {
   const user = (req as userInterface).user;
   const { id } = req.params;
 
-  const event = await Event.findById(id);
+  const event = await Event.findById(id).lean({ defaults: true });
 
   const isAdminOrVendor =
     user && (user.role === "admin" || user.role === "vendor");
@@ -321,13 +322,14 @@ const getEventsByType = catchAsync(async (req: Request, res: Response) => {
 
   const filter = await buildPublicFilter({ eventType: type });
 
-  const events = await Event.find(filter)
-    .sort({ startDate: 1 })
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  const total = await Event.countDocuments(filter);
+  const [events, total] = await Promise.all([
+    Event.find(filter)
+      .sort({ startDate: 1 })
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Event.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -352,13 +354,14 @@ const getUpcomingEvents = catchAsync(async (req: Request, res: Response) => {
     status: "upcoming",
   });
 
-  const events = await Event.find(filter)
-    .sort({ startDate: 1 })
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  const total = await Event.countDocuments(filter);
+  const [events, total] = await Promise.all([
+    Event.find(filter)
+      .sort({ startDate: 1 })
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Event.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -383,13 +386,14 @@ const getEventsByLocation = catchAsync(async (req: Request, res: Response) => {
     "location.city": { $regex: city, $options: "i" },
   });
 
-  const events = await Event.find(filter)
-    .sort({ startDate: 1 })
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  const total = await Event.countDocuments(filter);
+  const [events, total] = await Promise.all([
+    Event.find(filter)
+      .sort({ startDate: 1 })
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Event.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -421,14 +425,15 @@ const getBestEventsThisWeek = catchAsync(
       startDate: { $gte: new Date(), $lte: endOfWeek },
     });
 
-    const events = await Event.find(filter)
-      .sort({ totalTicketsSold: -1 })
-      .skip(skip)
-      .limit(limitNum)
-      .populate("categoryId", "name image")
-      .lean();
-
-    const total = await Event.countDocuments(filter);
+    const [events, total] = await Promise.all([
+      Event.find(filter)
+        .sort({ totalTicketsSold: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .populate("categoryId", "name image")
+        .lean(),
+      Event.countDocuments(filter),
+    ]);
 
     sendResponse(res, {
       statusCode: httpStatus.OK,
@@ -452,14 +457,15 @@ const getEventsByCategory = catchAsync(async (req: Request, res: Response) => {
 
   const filter = await buildPublicFilter({ categoryId });
 
-  const events = await Event.find(filter)
-    .sort({ startDate: 1 })
-    .skip(skip)
-    .limit(limitNum)
-    .populate("categoryId", "name image")
-    .lean();
-
-  const total = await Event.countDocuments(filter);
+  const [events, total] = await Promise.all([
+    Event.find(filter)
+      .sort({ startDate: 1 })
+      .skip(skip)
+      .limit(limitNum)
+      .populate("categoryId", "name image")
+      .lean(),
+    Event.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -484,14 +490,15 @@ const getEventsByLanguage = catchAsync(async (req: Request, res: Response) => {
     eventLanguage: { $regex: eventLanguage, $options: "i" },
   });
 
-  const events = await Event.find(filter)
-    .sort({ startDate: 1 })
-    .skip(skip)
-    .limit(limitNum)
-    .populate("categoryId", "name image")
-    .lean();
-
-  const total = await Event.countDocuments(filter);
+  const [events, total] = await Promise.all([
+    Event.find(filter)
+      .sort({ startDate: 1 })
+      .skip(skip)
+      .limit(limitNum)
+      .populate("categoryId", "name image")
+      .lean(),
+    Event.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -513,13 +520,14 @@ const getHomeBannerEvents = catchAsync(async (req: Request, res: Response) => {
 
   const filter = await buildPublicFilter({ homeBanner: true });
 
-  const events = await Event.find(filter)
-    .sort({ order: 1, startDate: 1 })
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  const total = await Event.countDocuments(filter);
+  const [events, total] = await Promise.all([
+    Event.find(filter)
+      .sort({ order: 1, startDate: 1 })
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    Event.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -549,13 +557,14 @@ const getEventsByHomeSection = catchAsync(
 
     const filter = await buildPublicFilter(extra);
 
-    const events = await Event.find(filter)
-      .sort({ order: 1, startDate: 1 })
-      .skip(skip)
-      .limit(limitNum)
-      .lean();
-
-    const total = await Event.countDocuments(filter);
+    const [events, total] = await Promise.all([
+      Event.find(filter)
+        .sort({ order: 1, startDate: 1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+      Event.countDocuments(filter),
+    ]);
 
     sendResponse(res, {
       statusCode: httpStatus.OK,

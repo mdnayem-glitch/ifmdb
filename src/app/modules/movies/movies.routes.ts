@@ -3,6 +3,22 @@ import { MovieController } from "./movies.controller";
 import validateRequest from "../../middlewares/validateRequest";
 import { MovieValidation } from "./movies.validation";
 import { auth, optionalAuth } from "../../middlewares/authMiddleware";
+import { cachePublicGet } from "../../middlewares/cache";
+
+const cacheMovieList = cachePublicGet({
+  ttlSec: 30,
+  tags: ["movies"],
+  bypassPrivileged: true,
+});
+const cacheMovieDetail = cachePublicGet({
+  ttlSec: 15,
+  tags: ["movies"],
+  bypassPrivileged: true,
+});
+const cacheMovieCategories = cachePublicGet({
+  ttlSec: 60,
+  tags: ["movies"],
+});
 
 const router = express.Router();
 
@@ -460,6 +476,7 @@ router.post(
 router.get(
   "/",
   optionalAuth(),
+  cacheMovieList,
   validateRequest(MovieValidation.getMoviesValidation),
   MovieController.getAllMovies,
 );
@@ -485,7 +502,7 @@ router.get(
  *       200:
  *         description: Upcoming movies retrieved successfully
  */
-router.get("/upcoming", MovieController.getUpcomingMovies);
+router.get("/upcoming", cacheMovieList, MovieController.getUpcomingMovies);
 
 /**
  * @swagger
@@ -508,7 +525,7 @@ router.get("/upcoming", MovieController.getUpcomingMovies);
  *       200:
  *         description: Top rated movies retrieved successfully
  */
-router.get("/top-rated", MovieController.getTopRatedMovies);
+router.get("/top-rated", cacheMovieList, MovieController.getTopRatedMovies);
 
 /**
  * @swagger
@@ -536,7 +553,7 @@ router.get("/top-rated", MovieController.getTopRatedMovies);
  *       200:
  *         description: Movies by genre retrieved successfully
  */
-router.get("/genre/:genre", MovieController.getMoviesByGenre);
+router.get("/genre/:genre", cacheMovieList, MovieController.getMoviesByGenre);
 
 /**
  * @swagger
@@ -599,7 +616,7 @@ router.post(
  *       200:
  *         description: Movie categories retrieved successfully
  */
-router.get("/categories", MovieController.getAllMovieCategories);
+router.get("/categories", cacheMovieCategories, MovieController.getAllMovieCategories);
 
 /**
  * @swagger
@@ -619,7 +636,7 @@ router.get("/categories", MovieController.getAllMovieCategories);
  *       404:
  *         description: Movie category not found
  */
-router.get("/categories/:id", MovieController.getMovieCategoryById);
+router.get("/categories/:id", cacheMovieCategories, MovieController.getMovieCategoryById);
 
 /**
  * @swagger
@@ -700,7 +717,7 @@ router.delete("/categories/:id", auth(), MovieController.deleteMovieCategory);
  *       404:
  *         description: Movie not found
  */
-router.get("/:id", optionalAuth(), MovieController.getMovieById);
+router.get("/:id", optionalAuth(), cacheMovieDetail, MovieController.getMovieById);
 
 /**
  * @swagger
@@ -727,7 +744,7 @@ router.get("/:id", optionalAuth(), MovieController.getMovieById);
  *       404:
  *         description: Movie not found
  */
-router.get("/:id/cast-crew", MovieController.getMovieCastCrew);
+router.get("/:id/cast-crew", cacheMovieDetail, MovieController.getMovieCastCrew);
 
 /**
  * @swagger
@@ -770,7 +787,7 @@ router.get("/:id/cast-crew", MovieController.getMovieCastCrew);
  *       404:
  *         description: Movie not found
  */
-router.get("/:id/reviews", MovieController.getMovieReviews);
+router.get("/:id/reviews", cacheMovieDetail, MovieController.getMovieReviews);
 
 /**
  * @swagger

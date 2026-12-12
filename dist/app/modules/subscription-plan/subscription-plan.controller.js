@@ -11,6 +11,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteSubscriptionPlanById = exports.updateSubscriptionPlanById = exports.getSubscriptionPlanById = exports.getAllSubscriptionPlans = exports.createSubscriptionPlan = void 0;
 const subscription_plan_model_1 = require("./subscription-plan.model");
+const lean_1 = require("../../utils/lean");
 const subscription_plan_validation_1 = require("./subscription-plan.validation");
 const appError_1 = require("../../errors/appError");
 const createSubscriptionPlan = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
@@ -31,7 +32,9 @@ const createSubscriptionPlan = (req, res, next) => __awaiter(void 0, void 0, voi
 exports.createSubscriptionPlan = createSubscriptionPlan;
 const getAllSubscriptionPlans = (_req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const data = yield subscription_plan_model_1.SubscriptionPlan.find({ isDeleted: false }).sort({ createdAt: -1 });
+        const data = (0, lean_1.formatISTTimestampsList)(yield subscription_plan_model_1.SubscriptionPlan.find({ isDeleted: false })
+            .sort({ createdAt: -1 })
+            .lean({ defaults: true }));
         res.json({ success: true, statusCode: 200, message: 'Subscription plans retrieved successfully', data });
     }
     catch (error) {
@@ -41,7 +44,9 @@ const getAllSubscriptionPlans = (_req, res, next) => __awaiter(void 0, void 0, v
 exports.getAllSubscriptionPlans = getAllSubscriptionPlans;
 const getSubscriptionPlanById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const plan = yield subscription_plan_model_1.SubscriptionPlan.findOne({ _id: req.params.id, isDeleted: false });
+        const plan = (0, lean_1.formatISTTimestamps)(yield subscription_plan_model_1.SubscriptionPlan.findOne({ _id: req.params.id, isDeleted: false }).lean({
+            defaults: true,
+        }));
         if (!plan)
             return next(new appError_1.appError('Subscription plan not found', 404));
         res.json({ success: true, statusCode: 200, message: 'Subscription plan retrieved successfully', data: plan });

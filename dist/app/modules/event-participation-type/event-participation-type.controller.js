@@ -71,7 +71,7 @@ const getActiveParticipationTypes = (0, catchAsync_1.catchAsync)((req, res) => _
 }));
 const getParticipationTypeById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    const type = yield event_participation_type_model_1.default.findById(id);
+    const type = yield event_participation_type_model_1.default.findById(id).lean({ defaults: true });
     if (!type) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,

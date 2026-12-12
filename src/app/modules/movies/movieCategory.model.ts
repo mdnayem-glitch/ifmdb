@@ -19,6 +19,8 @@ const MovieCategorySchema: Schema = new Schema(
   { timestamps: true },
 );
 
+MovieCategorySchema.index({ isDeleted: 1, createdAt: -1 });
+
 export const MovieCategory = mongoose.model<IMovieCategory>(
   "MovieCategory",
   MovieCategorySchema,

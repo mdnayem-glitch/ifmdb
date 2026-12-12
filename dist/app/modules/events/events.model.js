@@ -291,5 +291,12 @@ eventSchema.index({ totalTicketsSold: -1 });
 eventSchema.index({ vendorId: 1 });
 eventSchema.index({ homeSection: 1, homeSectionTitle: 1, order: 1 });
 eventSchema.index({ homeBanner: 1, order: 1 });
+// Compound indexes matching hot public/vendor list + sort + scheduler queries
+eventSchema.index({ isActive: 1, startDate: 1 });
+eventSchema.index({ isActive: 1, status: 1, startDate: 1 });
+eventSchema.index({ isActive: 1, homeSection: 1, homeSectionTitle: 1, order: 1, startDate: 1 });
+eventSchema.index({ isActive: 1, homeBanner: 1, order: 1, startDate: 1 });
+eventSchema.index({ vendorId: 1, startDate: 1 });
+eventSchema.index({ isScheduled: 1, isActive: 1, visibleUntil: 1 });
 const Event = mongoose_1.default.model("Event", eventSchema);
 exports.default = Event;

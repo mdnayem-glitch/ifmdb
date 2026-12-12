@@ -11,6 +11,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteOnboardingById = exports.updateOnboardingById = exports.getOnboardingById = exports.getAllOnboarding = exports.createOnboarding = void 0;
 const onboarding_model_1 = require("./onboarding.model");
+const lean_1 = require("../../utils/lean");
 const onboarding_validation_1 = require("./onboarding.validation");
 const appError_1 = require("../../errors/appError");
 const createOnboarding = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
@@ -56,7 +57,9 @@ const getAllOnboarding = (req, res, next) => __awaiter(void 0, void 0, void 0, f
         if (status && ['active', 'inactive'].includes(status)) {
             filter.status = status;
         }
-        const items = yield onboarding_model_1.Onboarding.find(filter).sort({ createdAt: -1 });
+        const items = (0, lean_1.formatISTTimestampsList)(yield onboarding_model_1.Onboarding.find(filter)
+            .sort({ createdAt: -1 })
+            .lean({ defaults: true }));
         res.json({
             success: true,
             statusCode: 200,
@@ -71,7 +74,9 @@ const getAllOnboarding = (req, res, next) => __awaiter(void 0, void 0, void 0, f
 exports.getAllOnboarding = getAllOnboarding;
 const getOnboardingById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const item = yield onboarding_model_1.Onboarding.findOne({ _id: req.params.id, isDeleted: false });
+        const item = (0, lean_1.formatISTTimestamps)(yield onboarding_model_1.Onboarding.findOne({ _id: req.params.id, isDeleted: false }).lean({
+            defaults: true,
+        }));
         if (!item) {
             next(new appError_1.appError('Onboarding item not found', 404));
             return;

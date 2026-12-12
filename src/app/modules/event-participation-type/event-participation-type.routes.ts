@@ -1,10 +1,15 @@
 import express from 'express';
 import { EventParticipationTypeController } from './event-participation-type.controller';
 import { auth } from '../../middlewares/authMiddleware';
+import { cachePublicGet } from '../../middlewares/cache';
 
 const router = express.Router();
 
-router.get('/active', EventParticipationTypeController.getActiveParticipationTypes);
+router.get(
+  '/active',
+  cachePublicGet({ ttlSec: 60, tags: ['event-participation-types'] }),
+  EventParticipationTypeController.getActiveParticipationTypes,
+);
 
 router.get('/', auth('admin'), EventParticipationTypeController.getAllParticipationTypes);
 

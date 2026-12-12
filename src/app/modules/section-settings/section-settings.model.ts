@@ -378,11 +378,13 @@ const sectionTitleSchema: Schema = new Schema(
 sectionDividerSchema.index({ sectionKey: 1 });
 sectionDividerSchema.index({ order: 1 });
 sectionDividerSchema.index({ isActive: 1 });
+sectionDividerSchema.index({ isActive: 1, order: 1 });
 
 sectionTitleSchema.index({ sectionKey: 1 });
 sectionTitleSchema.index({ parentDivider: 1 });
 sectionTitleSchema.index({ order: 1 });
 sectionTitleSchema.index({ isActive: 1 });
+sectionTitleSchema.index({ isActive: 1, parentDivider: 1, order: 1 });
 
 export const SectionDivider = mongoose.model<ISectionDivider>('SectionDivider', sectionDividerSchema);
 export const SectionTitle = mongoose.model<ISectionTitle>('SectionTitle', sectionTitleSchema);

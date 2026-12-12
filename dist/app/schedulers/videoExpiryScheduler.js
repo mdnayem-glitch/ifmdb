@@ -36,69 +36,69 @@ const processExpiredContent = () => __awaiter(void 0, void 0, void 0, function* 
         errors: [],
     };
     try {
-        // 1. Process Expired Watch Videos
-        const expiredVideos = yield watch_videos_model_1.WatchVideo.find({
+        const expiredFilter = {
             isScheduled: true,
             visibleUntil: { $lte: now },
             isActive: true,
-        });
-        for (const video of expiredVideos) {
-            try {
-                if (video.autoDeleteOnExpiry) {
-                    yield watch_videos_model_1.WatchVideo.findByIdAndDelete(video._id);
-                    result.videos.deleted++;
-                }
-                else {
-                    yield watch_videos_model_1.WatchVideo.findByIdAndUpdate(video._id, { isActive: false, status: 'archived' });
-                    result.videos.hidden++;
-                }
+        };
+        // Fetch minimal fields for all 3 collections in parallel
+        const [expiredVideos, expiredEvents, expiredMovies] = yield Promise.all([
+            watch_videos_model_1.WatchVideo.find(expiredFilter).select('_id autoDeleteOnExpiry').lean(),
+            events_model_1.default.find(expiredFilter).select('_id autoDeleteOnExpiry').lean(),
+            movies_model_1.default.find(expiredFilter).select('_id autoDeleteOnExpiry').lean(),
+        ]);
+        const splitByAction = (docs) => {
+            const toDelete = [];
+            const toHide = [];
+            for (const d of docs) {
+                if (d.autoDeleteOnExpiry)
+                    toDelete.push(d._id);
+                else
+                    toHide.push(d._id);
             }
-            catch (err) {
-                result.errors.push(`Video ${video._id}: ${err.message}`);
-            }
-        }
-        // 2. Process Expired Events
-        const expiredEvents = yield events_model_1.default.find({
-            isScheduled: true,
-            visibleUntil: { $lte: now },
-            isActive: true,
-        });
-        for (const event of expiredEvents) {
-            try {
-                if (event.autoDeleteOnExpiry) {
-                    yield events_model_1.default.findByIdAndDelete(event._id);
-                    result.events.deleted++;
-                }
-                else {
-                    yield events_model_1.default.findByIdAndUpdate(event._id, { isActive: false, status: 'completed' });
-                    result.events.hidden++;
-                }
-            }
-            catch (err) {
-                result.errors.push(`Event ${event._id}: ${err.message}`);
-            }
-        }
-        // 3. Process Expired Trade Movies
-        const expiredMovies = yield movies_model_1.default.find({
-            isScheduled: true,
-            visibleUntil: { $lte: now },
-            isActive: true,
-        });
-        for (const movie of expiredMovies) {
-            try {
-                if (movie.autoDeleteOnExpiry) {
-                    yield movies_model_1.default.findByIdAndDelete(movie._id);
-                    result.movies.deleted++;
-                }
-                else {
-                    yield movies_model_1.default.findByIdAndUpdate(movie._id, { isActive: false, status: 'released' });
-                    result.movies.hidden++;
-                }
-            }
-            catch (err) {
-                result.errors.push(`Movie ${movie._id}: ${err.message}`);
-            }
-        }
+            return { toDelete, toHide };
+        };
+        const vid = splitByAction(expiredVideos);
+        const evt = splitByAction(expiredEvents);
+        const mov = splitByAction(expiredMovies);
+        yield Promise.all([
+            vid.toDelete.length
+                ? watch_videos_model_1.WatchVideo.deleteMany({ _id: { $in: vid.toDelete } }).then((r) => {
+                    var _a;
+                    result.videos.deleted += (_a = r.deletedCount) !== null && _a !== void 0 ? _a : vid.toDelete.length;
+                })
+                : Promise.resolve(),
+            vid.toHide.length
+                ? watch_videos_model_1.WatchVideo.updateMany({ _id: { $in: vid.toHide } }, { $set: { isActive: false, status: 'archived' } }).then((r) => {
+                    var _a;
+                    result.videos.hidden += (_a = r.modifiedCount) !== null && _a !== void 0 ? _a : vid.toHide.length;
+                })
+                : Promise.resolve(),
+            evt.toDelete.length
+                ? events_model_1.default.deleteMany({ _id: { $in: evt.toDelete } }).then((r) => {
+                    var _a;
+                    result.events.deleted += (_a = r.deletedCount) !== null && _a !== void 0 ? _a : evt.toDelete.length;
+                })
+                : Promise.resolve(),
+            evt.toHide.length
+                ? events_model_1.default.updateMany({ _id: { $in: evt.toHide } }, { $set: { isActive: false, status: 'completed' } }).then((r) => {
+                    var _a;
+                    result.events.hidden += (_a = r.modifiedCount) !== null && _a !== void 0 ? _a : evt.toHide.length;
+                })
+                : Promise.resolve(),
+            mov.toDelete.length
+                ? movies_model_1.default.deleteMany({ _id: { $in: mov.toDelete } }).then((r) => {
+                    var _a;
+                    result.movies.deleted += (_a = r.deletedCount) !== null && _a !== void 0 ? _a : mov.toDelete.length;
+                })
+                : Promise.resolve(),
+            mov.toHide.length
+                ? movies_model_1.default.updateMany({ _id: { $in: mov.toHide } }, { $set: { isActive: false, status: 'released' } }).then((r) => {
+                    var _a;
+                    result.movies.hidden += (_a = r.modifiedCount) !== null && _a !== void 0 ? _a : mov.toHide.length;
+                })
+                : Promise.resolve(),
+        ]);
         // Process expired episodes within series
         yield processExpiredEpisodes(now, result);
     }

@@ -271,6 +271,8 @@ EventBookingSchema.index({ eventId: 1 });
 // EventBookingSchema.index({ bookingReference: 1 }, { unique: true });
 EventBookingSchema.index({ paymentStatus: 1 });
 EventBookingSchema.index({ bookingStatus: 1 });
+EventBookingSchema.index({ userId: 1, bookedAt: -1 });
+EventBookingSchema.index({ eventId: 1, bookedAt: -1 });
 EventETicketSchema.index({ bookingId: 1 });
 // EventETicketSchema.index({ ticketNumber: 1 }, { unique: true });
 // EventETicketSchema.index({ ticketScannerId: 1 }, { unique: true });

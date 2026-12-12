@@ -3,6 +3,7 @@ import { Category } from "./category.model";
 import { categoryValidation, categoryUpdateValidation } from "./category.validation";
 import { appError } from "../../errors/appError";
 import { cloudinary } from "../../config/cloudinary";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 
 export const createCategory = async (
   req: Request,
@@ -63,7 +64,11 @@ export const getAllCategories = async (
   next: NextFunction
 ) => {
   try {
-    const categories = await Category.find({ isDeleted: false }).sort({ createdAt: -1 });
+    const categories = formatISTTimestampsList(
+      await Category.find({ isDeleted: false })
+        .sort({ createdAt: -1 })
+        .lean({ defaults: true }),
+    );
     
     if (categories.length === 0) {
        next(new appError("No categories found", 404));
@@ -88,10 +93,12 @@ export const getCategoryById = async (
   next: NextFunction
 ) => {
   try {
-    const category = await Category.findOne({ 
-      _id: req.params.id, 
-      isDeleted: false 
-    });
+    const category = formatISTTimestamps(
+      await Category.findOne({
+        _id: req.params.id,
+        isDeleted: false,
+      }).lean({ defaults: true }),
+    );
     
     if (!category) {
        next(new appError("Category not found", 404));

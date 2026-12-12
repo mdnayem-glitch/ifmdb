@@ -26,6 +26,8 @@ const PopularLanguageSchema: Schema = new Schema(
   },
 );
 
+PopularLanguageSchema.index({ status: 1, createdAt: 1 });
+
 export const PopularLanguage = mongoose.model<IPopularLanguage>(
   "PopularLanguage",
   PopularLanguageSchema,

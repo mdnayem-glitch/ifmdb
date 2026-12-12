@@ -42,4 +42,6 @@ const FAQSchema: Schema = new Schema(
   }
 );
 
+FAQSchema.index({ isDeleted: 1, order: 1, createdAt: -1 });
+
 export const FAQ = mongoose.model<IFAQ>('FAQ', FAQSchema);

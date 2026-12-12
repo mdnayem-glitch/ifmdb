@@ -12,11 +12,22 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.DashboardController = void 0;
+exports.DashboardController = exports.invalidateDashboardCache = void 0;
 const http_status_1 = __importDefault(require("http-status"));
 const mongoose_1 = __importDefault(require("mongoose"));
+const lru_cache_1 = require("lru-cache");
+const config_1 = __importDefault(require("../../config"));
 const catchAsync_1 = require("../../utils/catchAsync");
 const sendResponse_1 = require("../../utils/sendResponse");
+// Short-TTL per-user cache for heavy dashboard stats (30s)
+const dashboardStatsCache = new lru_cache_1.LRUCache({
+    max: 500,
+    ttl: Number(process.env.DASHBOARD_CACHE_TTL_MS || 30000),
+});
+const invalidateDashboardCache = () => {
+    dashboardStatsCache.clear();
+};
+exports.invalidateDashboardCache = invalidateDashboardCache;
 // Import models
 const movies_model_1 = __importDefault(require("../movies/movies.model"));
 const events_model_1 = __importDefault(require("../events/events.model"));
@@ -30,7 +41,7 @@ const auth_model_1 = require("../auth/auth.model");
  * Admin sees full platform data, Vendor sees only their data
  */
 const getDashboardStats = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c, _d, _e, _f, _g, _h, _j, _k, _l, _m, _o;
+    var _a, _b, _c, _d;
     const user = req.user;
     if (!user) {
         return (0, sendResponse_1.sendResponse)(res, {
@@ -43,6 +54,19 @@ const getDashboardStats = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     const isAdmin = user.role === 'admin';
     const isVendor = user.role === 'vendor';
     const userId = user._id;
+    const cacheKey = `${user.role}:${String(userId)}`;
+    if (config_1.default.cache_enabled) {
+        const cached = dashboardStatsCache.get(cacheKey);
+        if (cached) {
+            res.setHeader('X-Cache', 'HIT');
+            return (0, sendResponse_1.sendResponse)(res, {
+                statusCode: http_status_1.default.OK,
+                success: true,
+                message: 'Dashboard stats retrieved successfully',
+                data: cached,
+            });
+        }
+    }
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfWeek = new Date(now);
@@ -50,220 +74,240 @@ const getDashboardStats = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
     startOfWeek.setHours(0, 0, 0, 0);
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const startOfYear = new Date(now.getFullYear(), 0, 1);
-    // Build filter based on role
-    const vendorFilter = isVendor ? { vendorId: userId } : {};
-    // ==================== CONTENT COUNTS ====================
-    // Admin sees ALL content counts (active + inactive), vendor sees only their own
+    const twelveMonthsAgo = new Date(now.getFullYear() - 1, now.getMonth(), 1);
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    // Vendor channel IDs needed only for vendor video counts
     const vendorChannelIds = isVendor
         ? yield watch_videos_model_1.Channel.find({ ownerId: userId }).distinct('_id')
         : [];
     const videoFilter = isAdmin ? {} : { channelId: { $in: vendorChannelIds } };
-    const [totalMovies, totalEvents, totalWatchVideos, totalChannels, activeMovies, activeEvents, activeWatchVideos,] = yield Promise.all([
+    const userObjectId = new mongoose_1.default.Types.ObjectId(userId);
+    const txBaseMatch = Object.assign({ type: isAdmin ? 'platform_fee' : { $in: ['credit', 'pending_credit'] }, status: 'completed' }, (isVendor ? { userId: userObjectId } : {}));
+    const sumField = isAdmin ? '$amount' : '$netAmount';
+    // Run all dashboard queries in a single parallel batch with $facet consolidation
+    const [totalMovies, totalEvents, totalWatchVideos, totalChannels, activeMovies, activeEvents, activeWatchVideos, txFacetResult, recentTransactions, adminExtra, vendorWallet,] = yield Promise.all([
         movies_model_1.default.countDocuments(isAdmin ? {} : { vendorId: userId }),
         events_model_1.default.countDocuments(isAdmin ? {} : { vendorId: userId }),
         watch_videos_model_1.WatchVideo.countDocuments(videoFilter),
         watch_videos_model_1.Channel.countDocuments(isVendor ? { ownerId: userId } : {}),
-        movies_model_1.default.countDocuments(isAdmin ? { isActive: true, status: 'released' } : { vendorId: userId, isActive: true, status: 'released' }),
-        events_model_1.default.countDocuments(isAdmin ? { isActive: true, status: { $in: ['upcoming', 'ongoing'] } } : { vendorId: userId, isActive: true, status: { $in: ['upcoming', 'ongoing'] } }),
+        movies_model_1.default.countDocuments(isAdmin
+            ? { isActive: true, status: 'released' }
+            : { vendorId: userId, isActive: true, status: 'released' }),
+        events_model_1.default.countDocuments(isAdmin
+            ? { isActive: true, status: { $in: ['upcoming', 'ongoing'] } }
+            : { vendorId: userId, isActive: true, status: { $in: ['upcoming', 'ongoing'] } }),
         watch_videos_model_1.WatchVideo.countDocuments(isAdmin ? { isActive: true } : { channelId: { $in: vendorChannelIds }, isActive: true }),
+        wallet_model_1.WalletTransaction.aggregate([
+            { $match: txBaseMatch },
+            {
+                $facet: {
+                    totals: [
+                        {
+                            $group: {
+                                _id: null,
+                                total: { $sum: sumField },
+                                daily: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfDay] }, sumField, 0] },
+                                },
+                                weekly: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfWeek] }, sumField, 0] },
+                                },
+                                monthly: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfMonth] }, sumField, 0] },
+                                },
+                                yearly: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfYear] }, sumField, 0] },
+                                },
+                            },
+                        },
+                    ],
+                    serviceBreakdown: [
+                        {
+                            $group: {
+                                _id: '$serviceType',
+                                total: { $sum: sumField },
+                                count: { $sum: 1 },
+                            },
+                        },
+                    ],
+                    monthlyTrend: [
+                        { $match: { createdAt: { $gte: twelveMonthsAgo } } },
+                        {
+                            $group: {
+                                _id: { year: { $year: '$createdAt' }, month: { $month: '$createdAt' } },
+                                total: { $sum: sumField },
+                                count: { $sum: 1 },
+                            },
+                        },
+                        { $sort: { '_id.year': 1, '_id.month': 1 } },
+                    ],
+                    dailyTrend: [
+                        { $match: { createdAt: { $gte: thirtyDaysAgo } } },
+                        {
+                            $group: {
+                                _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
+                                total: { $sum: sumField },
+                                count: { $sum: 1 },
+                            },
+                        },
+                        { $sort: { _id: 1 } },
+                    ],
+                },
+            },
+        ]),
+        isAdmin
+            ? wallet_model_1.WalletTransaction.find({ type: 'platform_fee', status: 'completed' })
+                .populate('userId', 'name email')
+                .sort({ createdAt: -1 })
+                .limit(10)
+                .lean()
+            : isVendor
+                ? wallet_model_1.WalletTransaction.find({ userId, status: 'completed' })
+                    .sort({ createdAt: -1 })
+                    .limit(10)
+                    .lean()
+                : Promise.resolve([]),
+        isAdmin
+            ? Promise.all([
+                event_booking_model_1.EventBooking.aggregate([
+                    { $match: { paymentStatus: 'completed' } },
+                    { $group: { _id: null, total: { $sum: '$finalAmount' }, count: { $sum: 1 } } },
+                ]),
+                watch_videos_model_1.VideoPurchase.aggregate([
+                    { $match: { paymentStatus: 'completed' } },
+                    { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } },
+                ]),
+                auth_model_1.User.aggregate([
+                    {
+                        $group: {
+                            _id: null,
+                            totalUsers: { $sum: 1 },
+                            totalCustomers: { $sum: { $cond: [{ $eq: ['$role', 'user'] }, 1, 0] } },
+                            totalVendors: { $sum: { $cond: [{ $eq: ['$role', 'vendor'] }, 1, 0] } },
+                            newUsersToday: {
+                                $sum: { $cond: [{ $gte: ['$createdAt', startOfDay] }, 1, 0] },
+                            },
+                            newUsersThisMonth: {
+                                $sum: { $cond: [{ $gte: ['$createdAt', startOfMonth] }, 1, 0] },
+                            },
+                        },
+                    },
+                ]),
+                vendor_model_1.VendorApplication.aggregate([
+                    { $match: { status: { $in: ['pending', 'approved'] } } },
+                    { $group: { _id: '$status', count: { $sum: 1 } } },
+                ]),
+                wallet_model_1.WithdrawalRequest.aggregate([
+                    { $match: { status: { $in: ['completed', 'pending', 'processing'] } } },
+                    {
+                        $group: {
+                            _id: null,
+                            totalVendorPayouts: {
+                                $sum: { $cond: [{ $eq: ['$status', 'completed'] }, '$amount', 0] },
+                            },
+                            pendingWithdrawals: {
+                                $sum: { $cond: [{ $in: ['$status', ['pending', 'processing']] }, 1, 0] },
+                            },
+                        },
+                    },
+                ]),
+            ])
+            : Promise.resolve(null),
+        isVendor ? wallet_model_1.Wallet.findOne({ userId }).lean() : Promise.resolve(null),
     ]);
-    // ==================== REVENUE DATA (ADMIN ONLY OR VENDOR'S OWN) ====================
+    const txFacet = txFacetResult[0] || {
+        totals: [],
+        serviceBreakdown: [],
+        monthlyTrend: [],
+        dailyTrend: [],
+    };
+    const totals = txFacet.totals[0] || {};
+    const serviceBreakdown = txFacet.serviceBreakdown || [];
+    const monthlyTrend = txFacet.monthlyTrend || [];
+    const dailyTrend = txFacet.dailyTrend || [];
     let revenueData = {};
-    let transactionStats = {};
-    if (isAdmin) {
-        // Admin sees platform-wide revenue
-        const [totalPlatformRevenue, dailyRevenue, weeklyRevenue, monthlyRevenue, yearlyRevenue, eventBookingsRevenue, watchVideoRevenue,] = yield Promise.all([
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { type: 'platform_fee', status: 'completed' } },
-                { $group: { _id: null, total: { $sum: '$amount' } } }
-            ]),
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { type: 'platform_fee', status: 'completed', createdAt: { $gte: startOfDay } } },
-                { $group: { _id: null, total: { $sum: '$amount' } } }
-            ]),
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { type: 'platform_fee', status: 'completed', createdAt: { $gte: startOfWeek } } },
-                { $group: { _id: null, total: { $sum: '$amount' } } }
-            ]),
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { type: 'platform_fee', status: 'completed', createdAt: { $gte: startOfMonth } } },
-                { $group: { _id: null, total: { $sum: '$amount' } } }
-            ]),
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { type: 'platform_fee', status: 'completed', createdAt: { $gte: startOfYear } } },
-                { $group: { _id: null, total: { $sum: '$amount' } } }
-            ]),
-            event_booking_model_1.EventBooking.aggregate([
-                { $match: { paymentStatus: 'completed' } },
-                { $group: { _id: null, total: { $sum: '$finalAmount' }, count: { $sum: 1 } } }
-            ]),
-            watch_videos_model_1.VideoPurchase.aggregate([
-                { $match: { paymentStatus: 'completed' } },
-                { $group: { _id: null, total: { $sum: '$amount' }, count: { $sum: 1 } } }
-            ]),
-        ]);
-        revenueData = {
-            totalPlatformRevenue: ((_a = totalPlatformRevenue[0]) === null || _a === void 0 ? void 0 : _a.total) || 0,
-            dailyRevenue: ((_b = dailyRevenue[0]) === null || _b === void 0 ? void 0 : _b.total) || 0,
-            weeklyRevenue: ((_c = weeklyRevenue[0]) === null || _c === void 0 ? void 0 : _c.total) || 0,
-            monthlyRevenue: ((_d = monthlyRevenue[0]) === null || _d === void 0 ? void 0 : _d.total) || 0,
-            yearlyRevenue: ((_e = yearlyRevenue[0]) === null || _e === void 0 ? void 0 : _e.total) || 0,
-            eventBookingsRevenue: ((_f = eventBookingsRevenue[0]) === null || _f === void 0 ? void 0 : _f.total) || 0,
-            eventBookingsCount: ((_g = eventBookingsRevenue[0]) === null || _g === void 0 ? void 0 : _g.count) || 0,
-            watchVideoRevenue: ((_h = watchVideoRevenue[0]) === null || _h === void 0 ? void 0 : _h.total) || 0,
-            watchVideoCount: ((_j = watchVideoRevenue[0]) === null || _j === void 0 ? void 0 : _j.count) || 0,
-        };
-    }
-    else if (isVendor) {
-        // Vendor sees their own earnings
-        const wallet = yield wallet_model_1.Wallet.findOne({ userId });
-        const [dailyEarnings, weeklyEarnings, monthlyEarnings] = yield Promise.all([
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { userId: new mongoose_1.default.Types.ObjectId(userId), type: { $in: ['credit', 'pending_credit'] }, status: 'completed', createdAt: { $gte: startOfDay } } },
-                { $group: { _id: null, total: { $sum: '$netAmount' } } }
-            ]),
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { userId: new mongoose_1.default.Types.ObjectId(userId), type: { $in: ['credit', 'pending_credit'] }, status: 'completed', createdAt: { $gte: startOfWeek } } },
-                { $group: { _id: null, total: { $sum: '$netAmount' } } }
-            ]),
-            wallet_model_1.WalletTransaction.aggregate([
-                { $match: { userId: new mongoose_1.default.Types.ObjectId(userId), type: { $in: ['credit', 'pending_credit'] }, status: 'completed', createdAt: { $gte: startOfMonth } } },
-                { $group: { _id: null, total: { $sum: '$netAmount' } } }
-            ]),
-        ]);
-        revenueData = {
-            walletBalance: (wallet === null || wallet === void 0 ? void 0 : wallet.balance) || 0,
-            pendingBalance: (wallet === null || wallet === void 0 ? void 0 : wallet.pendingBalance) || 0,
-            totalEarnings: (wallet === null || wallet === void 0 ? void 0 : wallet.totalEarnings) || 0,
-            totalWithdrawn: (wallet === null || wallet === void 0 ? void 0 : wallet.totalWithdrawn) || 0,
-            dailyEarnings: ((_k = dailyEarnings[0]) === null || _k === void 0 ? void 0 : _k.total) || 0,
-            weeklyEarnings: ((_l = weeklyEarnings[0]) === null || _l === void 0 ? void 0 : _l.total) || 0,
-            monthlyEarnings: ((_m = monthlyEarnings[0]) === null || _m === void 0 ? void 0 : _m.total) || 0,
-        };
-    }
-    // ==================== MONTHLY TREND DATA (Last 12 months) ====================
-    const monthlyTrend = yield wallet_model_1.WalletTransaction.aggregate([
-        {
-            $match: Object.assign({ type: isAdmin ? 'platform_fee' : { $in: ['credit', 'pending_credit'] }, status: 'completed', createdAt: { $gte: new Date(now.getFullYear() - 1, now.getMonth(), 1) } }, (isVendor ? { userId: new mongoose_1.default.Types.ObjectId(userId) } : {}))
-        },
-        {
-            $group: {
-                _id: { year: { $year: '$createdAt' }, month: { $month: '$createdAt' } },
-                total: { $sum: isAdmin ? '$amount' : '$netAmount' },
-                count: { $sum: 1 }
-            }
-        },
-        { $sort: { '_id.year': 1, '_id.month': 1 } }
-    ]);
-    // ==================== VENDOR STATS (ADMIN ONLY) ====================
     let vendorStats = {};
-    if (isAdmin) {
-        const [totalVendors, pendingVendorApplications, approvedVendors, totalVendorPayouts, pendingWithdrawals,] = yield Promise.all([
-            auth_model_1.User.countDocuments({ role: 'vendor' }),
-            vendor_model_1.VendorApplication.countDocuments({ status: 'pending' }),
-            vendor_model_1.VendorApplication.countDocuments({ status: 'approved' }),
-            wallet_model_1.WithdrawalRequest.aggregate([
-                { $match: { status: 'completed' } },
-                { $group: { _id: null, total: { $sum: '$amount' } } }
-            ]),
-            wallet_model_1.WithdrawalRequest.countDocuments({ status: { $in: ['pending', 'processing'] } }),
-        ]);
+    let userStats = {};
+    if (isAdmin && adminExtra) {
+        const [eventBookingsRevenue, watchVideoRevenue, userAgg, vendorAppAgg, withdrawalAgg,] = adminExtra;
+        const u = userAgg[0] || {};
+        let pendingVendorApplications = 0;
+        let approvedVendors = 0;
+        for (const row of vendorAppAgg) {
+            if (row._id === 'pending')
+                pendingVendorApplications = row.count;
+            else if (row._id === 'approved')
+                approvedVendors = row.count;
+        }
+        const w = withdrawalAgg[0] || {};
+        revenueData = {
+            totalPlatformRevenue: totals.total || 0,
+            dailyRevenue: totals.daily || 0,
+            weeklyRevenue: totals.weekly || 0,
+            monthlyRevenue: totals.monthly || 0,
+            yearlyRevenue: totals.yearly || 0,
+            eventBookingsRevenue: ((_a = eventBookingsRevenue[0]) === null || _a === void 0 ? void 0 : _a.total) || 0,
+            eventBookingsCount: ((_b = eventBookingsRevenue[0]) === null || _b === void 0 ? void 0 : _b.count) || 0,
+            watchVideoRevenue: ((_c = watchVideoRevenue[0]) === null || _c === void 0 ? void 0 : _c.total) || 0,
+            watchVideoCount: ((_d = watchVideoRevenue[0]) === null || _d === void 0 ? void 0 : _d.count) || 0,
+        };
         vendorStats = {
-            totalVendors,
+            totalVendors: u.totalVendors || 0,
             pendingVendorApplications,
             approvedVendors,
-            totalVendorPayouts: ((_o = totalVendorPayouts[0]) === null || _o === void 0 ? void 0 : _o.total) || 0,
-            pendingWithdrawals,
+            totalVendorPayouts: w.totalVendorPayouts || 0,
+            pendingWithdrawals: w.pendingWithdrawals || 0,
         };
-    }
-    // ==================== RECENT TRANSACTIONS ====================
-    let recentTransactions = [];
-    if (isAdmin) {
-        // Admin sees all platform fee transactions
-        recentTransactions = yield wallet_model_1.WalletTransaction.find({ type: 'platform_fee', status: 'completed' })
-            .populate('userId', 'name email')
-            .sort({ createdAt: -1 })
-            .limit(10)
-            .lean();
+        userStats = {
+            totalUsers: u.totalUsers || 0,
+            totalCustomers: u.totalCustomers || 0,
+            newUsersToday: u.newUsersToday || 0,
+            newUsersThisMonth: u.newUsersThisMonth || 0,
+        };
     }
     else if (isVendor) {
-        // Vendor sees their own transactions
-        recentTransactions = yield wallet_model_1.WalletTransaction.find({ userId, status: 'completed' })
-            .sort({ createdAt: -1 })
-            .limit(10)
-            .lean();
-    }
-    // ==================== SERVICE BREAKDOWN ====================
-    const serviceBreakdown = yield wallet_model_1.WalletTransaction.aggregate([
-        {
-            $match: Object.assign({ type: isAdmin ? 'platform_fee' : { $in: ['credit', 'pending_credit'] }, status: 'completed' }, (isVendor ? { userId: new mongoose_1.default.Types.ObjectId(userId) } : {}))
-        },
-        {
-            $group: {
-                _id: '$serviceType',
-                total: { $sum: isAdmin ? '$amount' : '$netAmount' },
-                count: { $sum: 1 }
-            }
-        }
-    ]);
-    // ==================== DAILY TREND (Last 30 days) ====================
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-    const dailyTrend = yield wallet_model_1.WalletTransaction.aggregate([
-        {
-            $match: Object.assign({ type: isAdmin ? 'platform_fee' : { $in: ['credit', 'pending_credit'] }, status: 'completed', createdAt: { $gte: thirtyDaysAgo } }, (isVendor ? { userId: new mongoose_1.default.Types.ObjectId(userId) } : {}))
-        },
-        {
-            $group: {
-                _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt' } },
-                total: { $sum: isAdmin ? '$amount' : '$netAmount' },
-                count: { $sum: 1 }
-            }
-        },
-        { $sort: { '_id': 1 } }
-    ]);
-    // ==================== USER/CUSTOMER STATS (ADMIN) ====================
-    let userStats = {};
-    if (isAdmin) {
-        const [totalUsers, totalCustomers, newUsersToday, newUsersThisMonth] = yield Promise.all([
-            auth_model_1.User.countDocuments({}),
-            auth_model_1.User.countDocuments({ role: 'user' }),
-            auth_model_1.User.countDocuments({ createdAt: { $gte: startOfDay } }),
-            auth_model_1.User.countDocuments({ createdAt: { $gte: startOfMonth } }),
-        ]);
-        userStats = {
-            totalUsers,
-            totalCustomers,
-            newUsersToday,
-            newUsersThisMonth,
+        revenueData = {
+            walletBalance: (vendorWallet === null || vendorWallet === void 0 ? void 0 : vendorWallet.balance) || 0,
+            pendingBalance: (vendorWallet === null || vendorWallet === void 0 ? void 0 : vendorWallet.pendingBalance) || 0,
+            totalEarnings: (vendorWallet === null || vendorWallet === void 0 ? void 0 : vendorWallet.totalEarnings) || 0,
+            totalWithdrawn: (vendorWallet === null || vendorWallet === void 0 ? void 0 : vendorWallet.totalWithdrawn) || 0,
+            dailyEarnings: totals.daily || 0,
+            weeklyEarnings: totals.weekly || 0,
+            monthlyEarnings: totals.monthly || 0,
         };
+    }
+    const responsePayload = {
+        role: user.role,
+        contentStats: {
+            totalMovies,
+            totalEvents,
+            totalWatchVideos,
+            totalChannels,
+            activeMovies,
+            activeEvents,
+            activeWatchVideos,
+        },
+        revenueData,
+        vendorStats,
+        userStats,
+        serviceBreakdown: serviceBreakdown.reduce((acc, item) => {
+            acc[item._id || 'other'] = { total: item.total, count: item.count };
+            return acc;
+        }, {}),
+        monthlyTrend,
+        dailyTrend,
+        recentTransactions,
+    };
+    if (config_1.default.cache_enabled) {
+        dashboardStatsCache.set(cacheKey, responsePayload);
+        res.setHeader('X-Cache', 'MISS');
     }
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
         message: 'Dashboard stats retrieved successfully',
-        data: {
-            role: user.role,
-            contentStats: {
-                totalMovies,
-                totalEvents,
-                totalWatchVideos,
-                totalChannels,
-                activeMovies,
-                activeEvents,
-                activeWatchVideos,
-            },
-            revenueData,
-            vendorStats,
-            userStats,
-            serviceBreakdown: serviceBreakdown.reduce((acc, item) => {
-                acc[item._id || 'other'] = { total: item.total, count: item.count };
-                return acc;
-            }, {}),
-            monthlyTrend,
-            dailyTrend,
-            recentTransactions,
-        },
+        data: responsePayload,
     });
 }));
 /**
@@ -412,18 +456,17 @@ const getVendorRegistrations = (0, catchAsync_1.catchAsync)((req, res) => __awai
     const sortOptions = {};
     sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
     const skip = (Number(page) - 1) * Number(limit);
-    const [applications, total] = yield Promise.all([
+    const [applications, total, paymentStats] = yield Promise.all([
         vendor_model_1.VendorApplication.find(query)
             .sort(sortOptions)
             .skip(skip)
             .limit(Number(limit))
             .lean(),
-        vendor_model_1.VendorApplication.countDocuments(query)
-    ]);
-    // Get payment stats
-    const paymentStats = yield vendor_model_1.VendorApplication.aggregate([
-        { $match: { 'paymentInfo.status': 'completed' } },
-        { $group: { _id: null, total: { $sum: '$paymentInfo.amount' }, count: { $sum: 1 } } }
+        vendor_model_1.VendorApplication.countDocuments(query),
+        vendor_model_1.VendorApplication.aggregate([
+            { $match: { 'paymentInfo.status': 'completed' } },
+            { $group: { _id: null, total: { $sum: '$paymentInfo.amount' }, count: { $sum: 1 } } }
+        ]),
     ]);
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,

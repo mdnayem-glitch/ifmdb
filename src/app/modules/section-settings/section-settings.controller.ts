@@ -314,8 +314,8 @@ const updateTitlesOrder = catchAsync(async (req: Request, res: Response) => {
 // Get all section settings (for frontend)
 const getAllSectionSettings = catchAsync(async (req: Request, res: Response) => {
   const [dividers, titles] = await Promise.all([
-    SectionDivider.find({ isActive: true }).sort({ order: 1 }),
-    SectionTitle.find({ isActive: true }).sort({ parentDivider: 1, order: 1 })
+    SectionDivider.find({ isActive: true }).sort({ order: 1 }).lean({ defaults: true }),
+    SectionTitle.find({ isActive: true }).sort({ parentDivider: 1, order: 1 }).lean({ defaults: true })
   ]);
 
   // Group titles by parent divider

@@ -10,6 +10,11 @@ import { MovieCategory } from "./movieCategory.model";
 import { userInterface } from "../../middlewares/userInterface";
 import { getBlockedVendorUserIds } from "../vendor/vendor-block.util";
 import { getExpiredFilmTradeVendorIds } from "../vendor/subscription.util";
+import {
+  populateWithRefCache,
+  invalidateRefCache,
+  CachedPopulateSpec,
+} from "../../utils/refCache";
 
 // ===================== Category image upload =====================
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -40,14 +45,18 @@ const uploadCategoryImg = (req: Request, res: Response, next: any) => {
   });
 };
 
-// Configured on use, so environment variables are already loaded
+// Configured once on first use (avoid calling cloudinary.config on every request)
+let cloudinaryConfigured = false;
 const getCloudinary = () => {
-  cloudinary.config({
-    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-    api_key: process.env.CLOUDINARY_API_KEY,
-    api_secret: process.env.CLOUDINARY_API_SECRET,
-    secure: true,
-  });
+  if (!cloudinaryConfigured) {
+    cloudinary.config({
+      cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+      api_key: process.env.CLOUDINARY_API_KEY,
+      api_secret: process.env.CLOUDINARY_API_SECRET,
+      secure: true,
+    });
+    cloudinaryConfigured = true;
+  }
   return cloudinary;
 };
 
@@ -123,12 +132,22 @@ const REF_FIELDS = ["homeSection", "homeSectionTitle", "category"];
 const MULTI_REF_FIELDS = ["PopularGenres", "PopularLanguages"];
 
 // "model" must match mongoose.model("<name>")
-const POPULATE_FIELDS = [
-  { path: "category", select: "title categoryImg" },
-  { path: "PopularGenres", model: "PopularGeners", select: "title img" },
-  { path: "PopularLanguages", model: "PopularLanguage", select: "title img" },
-  { path: "homeSection" },
-  { path: "homeSectionTitle" },
+const POPULATE_SPECS: CachedPopulateSpec[] = [
+  { path: "category", model: "MovieCategory", select: "title categoryImg" },
+  {
+    path: "PopularGenres",
+    model: "PopularGeners",
+    select: "title img",
+    isArray: true,
+  },
+  {
+    path: "PopularLanguages",
+    model: "PopularLanguage",
+    select: "title img",
+    isArray: true,
+  },
+  { path: "homeSection", model: "SectionDivider" },
+  { path: "homeSectionTitle", model: "SectionTitle" },
 ];
 
 // Old movies can hold "" (or a single id) in reference fields. Populate would
@@ -156,11 +175,12 @@ const cleanRefs = (doc: any) => {
   return doc;
 };
 
-// Populates plain (lean) documents after cleaning their reference fields
+// Populates plain (lean) documents after cleaning their reference fields using
+// cached taxonomy/section maps (eliminates 5 redundant DB queries per list call).
 const populateSafe = async (docs: any) => {
   const list = Array.isArray(docs) ? docs : docs ? [docs] : [];
   list.forEach(cleanRefs);
-  if (list.length > 0) await (Movie as any).populate(list, POPULATE_FIELDS);
+  if (list.length > 0) await populateWithRefCache(list, POPULATE_SPECS);
   return docs;
 };
 
@@ -929,7 +949,7 @@ const getMovieCastCrew = catchAsync(async (req: Request, res: Response) => {
   if (rejectBadId(res, id)) return;
   const { role } = req.query;
 
-  const movie = await Movie.findById(id).select("castCrew title");
+  const movie = await Movie.findById(id).select("castCrew title").lean();
 
   if (!movie) {
     return sendResponse(res, {
@@ -1001,6 +1021,7 @@ const createMovieCategory = catchAsync(async (req: Request, res: Response) => {
     await removeFromCloudinary(imageUrl);
     throw error;
   }
+  invalidateRefCache("MovieCategory");
   sendResponse(res, {
     statusCode: httpStatus.CREATED,
     success: true,
@@ -1012,9 +1033,11 @@ const createMovieCategory = catchAsync(async (req: Request, res: Response) => {
 // Get all movie categories
 const getAllMovieCategories = catchAsync(
   async (req: Request, res: Response) => {
-    const categories = await MovieCategory.find({ isDeleted: false }).sort({
-      createdAt: -1,
-    });
+    const categories = await MovieCategory.find({ isDeleted: false })
+      .sort({
+        createdAt: -1,
+      })
+      .lean({ defaults: true });
     sendResponse(res, {
       statusCode: httpStatus.OK,
       success: true,
@@ -1028,7 +1051,10 @@ const getAllMovieCategories = catchAsync(
 const getMovieCategoryById = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   if (rejectBadId(res, id, "category")) return;
-  const category = await MovieCategory.findOne({ _id: id, isDeleted: false });
+  const category = await MovieCategory.findOne({
+    _id: id,
+    isDeleted: false,
+  }).lean({ defaults: true });
   if (!category) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,
@@ -1101,6 +1127,7 @@ const updateMovieCategory = catchAsync(async (req: Request, res: Response) => {
 
   // Delete the replaced image from Cloudinary
   if (file) await removeFromCloudinary(current.categoryImg);
+  invalidateRefCache("MovieCategory");
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1127,6 +1154,7 @@ const deleteMovieCategory = catchAsync(async (req: Request, res: Response) => {
       data: null,
     });
   }
+  invalidateRefCache("MovieCategory");
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,

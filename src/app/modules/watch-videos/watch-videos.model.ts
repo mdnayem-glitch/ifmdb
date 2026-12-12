@@ -584,6 +584,13 @@ watchVideoSchema.index({ PopularGenres: 1 });
 watchVideoSchema.index({ PopularLanguages: 1 });
 watchVideoSchema.index({ homeBanner: 1 });
 watchVideoSchema.index({ isScheduled: 1, visibleFrom: 1, visibleUntil: 1 });
+// Compound indexes matching hot public/channel/featured/trending queries
+watchVideoSchema.index({ isActive: 1, createdAt: -1 });
+watchVideoSchema.index({ isActive: 1, status: 1, isFeatured: 1, viewCount: -1 });
+watchVideoSchema.index({ isActive: 1, status: 1, updatedAt: -1, viewCount: -1 });
+watchVideoSchema.index({ isActive: 1, homeSection: 1, order: 1 });
+watchVideoSchema.index({ isActive: 1, homeBanner: 1, order: 1 });
+watchVideoSchema.index({ channelId: 1, isActive: 1, status: 1, createdAt: -1 });
 
 channelSchema.index({ name: "text", description: "text" });
 channelSchema.index({ ownerId: 1 });
@@ -591,10 +598,17 @@ channelSchema.index({ isActive: 1 });
 channelSchema.index({ subscriberCount: -1 });
 
 channelSubscriptionSchema.index({ channelId: 1, userId: 1 }, { unique: true });
+channelSubscriptionSchema.index({ userId: 1 });
 videoPurchaseSchema.index({ userId: 1, videoId: 1 });
+videoPurchaseSchema.index({ userId: 1, paymentStatus: 1, purchasedAt: -1 });
+videoPurchaseSchema.index({ videoId: 1, paymentStatus: 1, purchasedAt: -1 });
+videoPurchaseSchema.index({ paymentStatus: 1, purchasedAt: -1 });
 videoPurchaseSchema.index({ transactionId: 1 });
 videoReviewSchema.index({ videoId: 1, userId: 1 }, { unique: true });
+videoReviewSchema.index({ videoId: 1, createdAt: -1 });
 videoWatchHistorySchema.index({ userId: 1, videoId: 1 });
+videoWatchHistorySchema.index({ userId: 1, lastWatchedAt: -1 });
+videoWatchHistorySchema.index({ userId: 1, isCompleted: 1, lastWatchedAt: -1 });
 videoLikeSchema.index({ videoId: 1, userId: 1 }, { unique: true });
 
 // Export models

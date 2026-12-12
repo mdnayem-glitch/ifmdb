@@ -1,11 +1,16 @@
 import express from 'express';
 import { EventTypeController } from './event-type.controller';
 import { auth } from '../../middlewares/authMiddleware';
+import { cachePublicGet } from '../../middlewares/cache';
 
 const router = express.Router();
 
 // Public: used by events-add / events-edit forms to populate the Event Type <select>
-router.get('/active', EventTypeController.getActiveEventTypes);
+router.get(
+  '/active',
+  cachePublicGet({ ttlSec: 60, tags: ['event-types'] }),
+  EventTypeController.getActiveEventTypes,
+);
 
 // Admin CRUD
 router.get('/', auth('admin'), EventTypeController.getAllEventTypes);

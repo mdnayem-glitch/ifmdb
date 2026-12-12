@@ -72,4 +72,5 @@ const FAQSchema = new mongoose_1.Schema({
         }
     }
 });
+FAQSchema.index({ isDeleted: 1, order: 1, createdAt: -1 });
 exports.FAQ = mongoose_1.default.model('FAQ', FAQSchema);

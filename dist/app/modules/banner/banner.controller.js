@@ -14,6 +14,7 @@ const banner_model_1 = require("./banner.model");
 const banner_validation_1 = require("./banner.validation");
 const appError_1 = require("../../errors/appError");
 const cloudinary_1 = require("../../config/cloudinary");
+const lean_1 = require("../../utils/lean");
 const getFiles = (req) => {
     var _a, _b, _c, _d;
     const files = (req.files || {});
@@ -97,7 +98,9 @@ const getAllBanners = (req, res, next) => __awaiter(void 0, void 0, void 0, func
             filter.bannerType = bannerType;
         if (platform && platform !== "all")
             filter.platform = { $in: [platform, "both"] };
-        const banners = yield banner_model_1.Banner.find(filter).sort({ order: 1, createdAt: -1 });
+        const banners = (0, lean_1.formatISTTimestampsList)(yield banner_model_1.Banner.find(filter)
+            .sort({ order: 1, createdAt: -1 })
+            .lean({ defaults: true }));
         res.json({
             success: true,
             statusCode: 200,
@@ -114,10 +117,10 @@ const getAllBanners = (req, res, next) => __awaiter(void 0, void 0, void 0, func
 exports.getAllBanners = getAllBanners;
 const getBannerById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const banner = yield banner_model_1.Banner.findOne({
+        const banner = (0, lean_1.formatISTTimestamps)(yield banner_model_1.Banner.findOne({
             _id: req.params.id,
             isDeleted: false,
-        });
+        }).lean({ defaults: true }));
         if (!banner) {
             next(new appError_1.appError("Banner not found", 404));
             return;
@@ -139,7 +142,9 @@ const updateBannerById = (req, res, next) => __awaiter(void 0, void 0, void 0, f
         const banner = yield banner_model_1.Banner.findOne({
             _id: req.params.id,
             isDeleted: false,
-        });
+        })
+            .select("_id movieNameImg MovieBanner")
+            .lean();
         if (!banner) {
             yield deleteUploads(req);
             next(new appError_1.appError("Banner not found", 404));

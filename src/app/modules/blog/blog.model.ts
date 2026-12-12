@@ -42,4 +42,6 @@ const BlogSchema: Schema = new Schema(
   }
 );
 
+BlogSchema.index({ isDeleted: 1, createdAt: -1 });
+
 export const Blog = mongoose.model<IBlog>('Blog', BlogSchema);

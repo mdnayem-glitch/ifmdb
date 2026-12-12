@@ -14,6 +14,7 @@ const homepage_category_model_1 = require("./homepage-category.model");
 const homepage_category_validation_1 = require("./homepage-category.validation");
 const appError_1 = require("../../errors/appError");
 const cloudinary_1 = require("../../config/cloudinary");
+const lean_1 = require("../../utils/lean");
 const createHomepageCategory = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     var _a, _b;
     try {
@@ -58,7 +59,9 @@ const getAllHomepageCategories = (req, res, next) => __awaiter(void 0, void 0, v
         if (active === 'true') {
             filter.isActive = true;
         }
-        const categories = yield homepage_category_model_1.HomepageCategory.find(filter).sort({ order: 1, createdAt: -1 });
+        const categories = (0, lean_1.formatISTTimestampsList)(yield homepage_category_model_1.HomepageCategory.find(filter)
+            .sort({ order: 1, createdAt: -1 })
+            .lean({ defaults: true }));
         if (categories.length === 0) {
             res.json({
                 success: true,
@@ -83,10 +86,10 @@ const getAllHomepageCategories = (req, res, next) => __awaiter(void 0, void 0, v
 exports.getAllHomepageCategories = getAllHomepageCategories;
 const getHomepageCategoryById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const category = yield homepage_category_model_1.HomepageCategory.findOne({
+        const category = (0, lean_1.formatISTTimestamps)(yield homepage_category_model_1.HomepageCategory.findOne({
             _id: req.params.id,
-            isDeleted: false
-        });
+            isDeleted: false,
+        }).lean({ defaults: true }));
         if (!category) {
             return next(new appError_1.appError("Homepage category not found", 404));
         }

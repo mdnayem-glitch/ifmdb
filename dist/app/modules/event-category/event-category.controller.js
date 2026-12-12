@@ -55,12 +55,14 @@ const getAllEventCategories = (0, catchAsync_1.catchAsync)((req, res) => __await
     // Sort options
     const sortOptions = {};
     sortOptions[sortBy] = sortOrder === 'desc' ? -1 : 1;
-    const categories = yield event_category_model_1.default.find(filter)
-        .sort(sortOptions)
-        .skip(skip)
-        .limit(limitNum)
-        .lean();
-    const total = yield event_category_model_1.default.countDocuments(filter);
+    const [categories, total] = yield Promise.all([
+        event_category_model_1.default.find(filter)
+            .sort(sortOptions)
+            .skip(skip)
+            .limit(limitNum)
+            .lean(),
+        event_category_model_1.default.countDocuments(filter),
+    ]);
     (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -103,7 +105,7 @@ const getComedyShowCategories = (0, catchAsync_1.catchAsync)((req, res) => __awa
 // Get single event category by ID
 const getEventCategoryById = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const { id } = req.params;
-    const category = yield event_category_model_1.default.findById(id);
+    const category = yield event_category_model_1.default.findById(id).lean({ defaults: true });
     if (!category) {
         return (0, sendResponse_1.sendResponse)(res, {
             statusCode: http_status_1.default.NOT_FOUND,

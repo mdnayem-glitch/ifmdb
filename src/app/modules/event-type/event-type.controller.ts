@@ -75,7 +75,7 @@ const getActiveEventTypes = catchAsync(async (_req: Request, res: Response) => {
 
 const getEventTypeById = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const type = await EventType.findById(id);
+  const type = await EventType.findById(id).lean({ defaults: true });
   if (!type) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,

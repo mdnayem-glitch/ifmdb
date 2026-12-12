@@ -20,6 +20,11 @@ import notificationService from "../notifications/notifications.service";
 import { getBlockedVendorUserIds } from "../vendor/vendor-block.util";
 import videoExpiryScheduler from "../../schedulers/videoExpiryScheduler";
 import { triggerCloudflareDownload } from "../cloudflare-stream/cloudflare-stream.controller";
+import {
+  populateWithRefCache,
+  invalidateRefCache,
+  CachedPopulateSpec,
+} from "../../utils/refCache";
 
 // ==================== HOME FIELD HELPERS ====================
 
@@ -30,6 +35,28 @@ const HOME_POPULATE = [
   { path: "homeSectionTitle", model: "SectionTitle" },
   { path: "PopularGenres", model: "PopularGeners", select: "title img" },
   { path: "PopularLanguages", model: "PopularLanguage", select: "title img" },
+];
+
+const HOME_POPULATE_SPECS: CachedPopulateSpec[] = [
+  { path: "homeSection", model: "SectionDivider" },
+  { path: "homeSectionTitle", model: "SectionTitle" },
+  {
+    path: "PopularGenres",
+    model: "PopularGeners",
+    select: "title img",
+    isArray: true,
+  },
+  {
+    path: "PopularLanguages",
+    model: "PopularLanguage",
+    select: "title img",
+    isArray: true,
+  },
+];
+
+const HOME_AND_CATEGORY_SPECS: CachedPopulateSpec[] = [
+  { path: "categoryId", model: "WatchVideoCategory", select: "name" },
+  ...HOME_POPULATE_SPECS,
 ];
 
 // Clean incoming home fields: '' -> null for single refs, drop empty ids in arrays
@@ -264,7 +291,8 @@ const getAllChannels = catchAsync(async (req: Request, res: Response) => {
       .populate("ownerId", "name email")
       .sort(sortOptions)
       .skip(skip)
-      .limit(Number(limit)),
+      .limit(Number(limit))
+      .lean({ defaults: true }),
     Channel.countDocuments(query),
   ]);
 
@@ -835,26 +863,31 @@ const getAllWatchVideos = catchAsync(async (req: Request, res: Response) => {
 
   const skip = (Number(page) - 1) * Number(limit);
 
+  const videoQuery = WatchVideo.find(query)
+    .populate("channelId", "name logoUrl isVerified")
+    .sort(sortOptions)
+    .skip(skip)
+    .limit(Number(limit));
+
+  if (!isAdminOrVendor) {
+    videoQuery.select("-videoUrl -cloudflareVideoUid -cloudflareTrailerUid");
+  }
+
   const [videos, total] = await Promise.all([
-    WatchVideo.find(query)
-      .populate("channelId", "name logoUrl isVerified")
-      .populate("categoryId", "name")
-      .populate(HOME_POPULATE)
-      .sort(sortOptions)
-      .skip(skip)
-      .limit(Number(limit)),
+    videoQuery.lean({ defaults: true }),
     WatchVideo.countDocuments(query),
   ]);
+
+  await populateWithRefCache(videos, HOME_AND_CATEGORY_SPECS);
 
   // Strip sensitive video URLs from list response for public users
   const responseVideos = isAdminOrVendor
     ? videos
     : videos.map((v: any) => {
-        const obj = v.toObject();
-        delete obj.videoUrl;
-        delete obj.cloudflareVideoUid;
-        delete obj.cloudflareTrailerUid;
-        return obj;
+        delete v.videoUrl;
+        delete v.cloudflareVideoUid;
+        delete v.cloudflareTrailerUid;
+        return v;
       });
 
   return sendResponse(res, {
@@ -886,13 +919,12 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
       ? req.query.userId
       : user?._id || null;
 
-  const video = await WatchVideo.findById(id)
+  const video: any = await WatchVideo.findById(id)
     .populate(
       "channelId",
       "name logoUrl bannerUrl isVerified subscriberCount description",
     )
-    .populate("categoryId", "name")
-    .populate(HOME_POPULATE);
+    .lean({ defaults: true });
 
   if (!video || (!isAdminOrVendor && !video.isActive)) {
     return sendResponse(res, {
@@ -902,6 +934,8 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
       data: null,
     });
   }
+
+  await populateWithRefCache(video, HOME_AND_CATEGORY_SPECS);
 
   // Check visibility schedule for public access
   const videoData = video as any;
@@ -949,36 +983,48 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
     }
   }
 
-  // Check if user has purchased
+  // Check if user has purchased / subscribed (in parallel)
   let hasPurchased = false;
   let isSubscribed = false;
 
-  if (userId) {
-    const purchase = await VideoPurchase.findOne({
-      userId,
-      videoId: id,
-      paymentStatus: "completed",
-      $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
-    });
-    hasPurchased = !!purchase;
+  const channelIdRef = video.channelId?._id ?? video.channelId;
 
-    const subscription = await ChannelSubscription.findOne({
-      userId,
-      channelId: video.channelId._id,
-    });
+  if (userId) {
+    const [purchase, subscription] = await Promise.all([
+      VideoPurchase.findOne({
+        userId,
+        videoId: id,
+        paymentStatus: "completed",
+        $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }],
+      })
+        .select("_id")
+        .lean(),
+      channelIdRef
+        ? ChannelSubscription.findOne({
+            userId,
+            channelId: channelIdRef,
+          })
+            .select("_id")
+            .lean()
+        : Promise.resolve(null),
+    ]);
+    hasPurchased = !!purchase;
     isSubscribed = !!subscription;
   }
 
-  // Increment view count
-  await WatchVideo.findByIdAndUpdate(id, { $inc: { viewCount: 1 } });
-  await Channel.findByIdAndUpdate(video.channelId._id, {
-    $inc: { totalViews: 1 },
-  });
+  // Increment view counts asynchronously so we never block the API response
+  // (response payload already uses the pre-increment snapshot)
+  void Promise.all([
+    WatchVideo.updateOne({ _id: id }, { $inc: { viewCount: 1 } }),
+    channelIdRef
+      ? Channel.updateOne({ _id: channelIdRef }, { $inc: { totalViews: 1 } })
+      : Promise.resolve(),
+  ]).catch(() => {});
 
   // SECURITY: Hide video URLs for paid content that user hasn't purchased
   // Users must use the /stream endpoint to get secure, time-limited URLs
   // Admin and vendor users always get full video URLs (needed for edit/manage)
-  const videoObj = video.toObject() as any;
+  const videoObj = video as any;
   const canWatch = video.isFree || hasPurchased;
 
   // Build Cloudflare download URL for users who can watch
@@ -995,15 +1041,8 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
     );
     if (cfMatch) {
       resolvedCloudflareUid = cfMatch[1];
-      console.log(
-        `[WatchVideo] Extracted Cloudflare UID from videoUrl: ${resolvedCloudflareUid}`,
-      );
     }
   }
-
-  console.log(
-    `[WatchVideo] canWatch=${canWatch}, isAdminOrVendor=${isAdminOrVendor}, resolvedCloudflareUid=${resolvedCloudflareUid}, cloudflareCustomerCode=${cloudflareCustomerCode ? "set" : "NOT SET"}`,
-  );
 
   if (
     (canWatch || isAdminOrVendor) &&
@@ -1011,11 +1050,6 @@ const getWatchVideoById = catchAsync(async (req: Request, res: Response) => {
     cloudflareCustomerCode
   ) {
     downloadUrl = `https://customer-${cloudflareCustomerCode}.cloudflarestream.com/${resolvedCloudflareUid}/downloads/default.mp4`;
-    console.log(`[WatchVideo] downloadUrl generated: ${downloadUrl}`);
-  } else {
-    console.log(
-      `[WatchVideo] downloadUrl NOT generated — missing: ${!resolvedCloudflareUid ? "cloudflareUid" : ""} ${!cloudflareCustomerCode ? "CLOUDFLARE_STREAM_CUSTOMER_CODE env var" : ""}`,
-    );
   }
 
   // Build per-episode downloadUrls for series (only when user can watch or is admin/vendor)
@@ -1167,9 +1201,11 @@ const getFeaturedVideos = catchAsync(async (req: Request, res: Response) => {
     isFeatured: true,
   })
     .populate("channelId", "name logoUrl isVerified")
-    .populate(HOME_POPULATE)
     .sort({ viewCount: -1 })
-    .limit(Number(limit));
+    .limit(Number(limit))
+    .lean({ defaults: true });
+
+  await populateWithRefCache(videos, HOME_POPULATE_SPECS);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1193,9 +1229,11 @@ const getTrendingVideos = catchAsync(async (req: Request, res: Response) => {
     updatedAt: { $gte: weekAgo },
   })
     .populate("channelId", "name logoUrl isVerified")
-    .populate(HOME_POPULATE)
     .sort({ viewCount: -1 })
-    .limit(Number(limit));
+    .limit(Number(limit))
+    .lean({ defaults: true });
+
+  await populateWithRefCache(videos, HOME_POPULATE_SPECS);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1218,16 +1256,18 @@ const getVideosByChannel = catchAsync(async (req: Request, res: Response) => {
       isActive: true,
       status: "published",
     })
-      .populate(HOME_POPULATE)
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(Number(limit)),
+      .limit(Number(limit))
+      .lean({ defaults: true }),
     WatchVideo.countDocuments({
       channelId,
       isActive: true,
       status: "published",
     }),
   ]);
+
+  await populateWithRefCache(videos, HOME_POPULATE_SPECS);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1253,7 +1293,9 @@ const getRecommendedVideos = catchAsync(async (req: Request, res: Response) => {
   };
 
   if (videoId) {
-    const currentVideo = await WatchVideo.findById(videoId);
+    const currentVideo: any = await WatchVideo.findById(videoId)
+      .select("genres category channelId")
+      .lean();
     if (currentVideo) {
       query.$or = [
         { genres: { $in: currentVideo.genres } },
@@ -1266,9 +1308,11 @@ const getRecommendedVideos = catchAsync(async (req: Request, res: Response) => {
 
   const videos = await WatchVideo.find(query)
     .populate("channelId", "name logoUrl isVerified")
-    .populate(HOME_POPULATE)
     .sort({ viewCount: -1, averageRating: -1 })
-    .limit(Number(limit));
+    .limit(Number(limit))
+    .lean({ defaults: true });
+
+  await populateWithRefCache(videos, HOME_POPULATE_SPECS);
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1386,6 +1430,7 @@ const createCategory = catchAsync(async (req: Request, res: Response) => {
   }
 
   const category = await WatchVideoCategory.create(categoryData);
+  invalidateRefCache("WatchVideoCategory");
 
   return sendResponse(res, {
     statusCode: httpStatus.CREATED,
@@ -1397,10 +1442,12 @@ const createCategory = catchAsync(async (req: Request, res: Response) => {
 
 // Get All Categories
 const getAllCategories = catchAsync(async (req: Request, res: Response) => {
-  const categories = await WatchVideoCategory.find({ isActive: true }).sort({
-    order: 1,
-    name: 1,
-  });
+  const categories = await WatchVideoCategory.find({ isActive: true })
+    .sort({
+      order: 1,
+      name: 1,
+    })
+    .lean({ defaults: true });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1438,6 +1485,7 @@ const updateCategory = catchAsync(async (req: Request, res: Response) => {
       data: null,
     });
   }
+  invalidateRefCache("WatchVideoCategory");
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1465,6 +1513,7 @@ const deleteCategory = catchAsync(async (req: Request, res: Response) => {
       data: null,
     });
   }
+  invalidateRefCache("WatchVideoCategory");
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1535,7 +1584,8 @@ const getVideoReviews = catchAsync(async (req: Request, res: Response) => {
       .populate("userId", "name image")
       .sort({ createdAt: -1 })
       .skip(skip)
-      .limit(Number(limit)),
+      .limit(Number(limit))
+      .lean({ defaults: true }),
     VideoReview.countDocuments({ videoId }),
   ]);
 
@@ -1602,7 +1652,7 @@ const toggleLike = catchAsync(async (req: Request, res: Response) => {
 const checkLikeStatus = catchAsync(async (req: Request, res: Response) => {
   const { videoId, userId } = req.params;
 
-  const like = await VideoLike.findOne({ videoId, userId });
+  const like = await VideoLike.exists({ videoId, userId });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1663,7 +1713,8 @@ const getWatchHistory = catchAsync(async (req: Request, res: Response) => {
       .populate("videoId", "title thumbnailUrl duration videoType")
       .sort({ lastWatchedAt: -1 })
       .skip(skip)
-      .limit(Number(limit)),
+      .limit(Number(limit))
+      .lean({ defaults: true }),
     VideoWatchHistory.countDocuments({ userId }),
   ]);
 
@@ -1696,7 +1747,8 @@ const getContinueWatching = catchAsync(async (req: Request, res: Response) => {
       "title thumbnailUrl posterUrl duration videoType channelId",
     )
     .sort({ lastWatchedAt: -1 })
-    .limit(Number(limit));
+    .limit(Number(limit))
+    .lean({ defaults: true });
 
   return sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -1724,7 +1776,8 @@ const getUserPurchases = catchAsync(async (req: Request, res: Response) => {
       .populate("videoId", "title thumbnailUrl posterUrl duration videoType")
       .sort({ purchasedAt: -1 })
       .skip(skip)
-      .limit(Number(limit)),
+      .limit(Number(limit))
+      .lean({ defaults: true }),
     VideoPurchase.countDocuments({
       userId,
       paymentStatus: "completed",

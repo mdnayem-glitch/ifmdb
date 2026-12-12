@@ -48,10 +48,11 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.User = void 0;
 const mongoose_1 = __importStar(require("mongoose"));
 const bcrypt_1 = __importDefault(require("bcrypt"));
+const userCache_1 = require("../../utils/userCache");
 const userSchema = new mongoose_1.Schema({
     name: { type: String },
     password: { type: String },
-    phone: { type: String, sparse: true }, // Removed unique - only email should be unique
+    phone: { type: String }, // Non-unique sparse index defined below via userSchema.index
     email: { type: String, sparse: true, unique: true },
     img: { type: String },
     role: { type: String, enum: ['admin', 'vendor', 'user'], default: 'user' },
@@ -107,8 +108,38 @@ userSchema.methods.comparePassword = function (password) {
 userSchema.methods.compareOtp = function (otp) {
     return this.otp === otp && this.otpExpires && this.otpExpires > new Date();
 };
-// Add indexes
-// userSchema.index({ phone: 1 }, { unique: true, sparse: true });
-// userSchema.index({ email: 1 }, { unique: true, sparse: true });
-// userSchema.index({ googleId: 1 }, { unique: true, sparse: true });
+// Keep auth user LRU cache immediately consistent on any user write/delete
+userSchema.post('save', function (doc) {
+    if (doc === null || doc === void 0 ? void 0 : doc._id)
+        (0, userCache_1.invalidateAuthUserCache)(doc._id);
+});
+userSchema.post('findOneAndUpdate', function (doc) {
+    if (doc === null || doc === void 0 ? void 0 : doc._id)
+        (0, userCache_1.invalidateAuthUserCache)(doc._id);
+});
+userSchema.post('findOneAndDelete', function (doc) {
+    if (doc === null || doc === void 0 ? void 0 : doc._id)
+        (0, userCache_1.invalidateAuthUserCache)(doc._id);
+});
+userSchema.post('updateOne', function () {
+    var _a, _b, _c;
+    const id = (_c = (_b = (_a = this).getQuery) === null || _b === void 0 ? void 0 : _b.call(_a)) === null || _c === void 0 ? void 0 : _c._id;
+    if (id)
+        (0, userCache_1.invalidateAuthUserCache)(id);
+    else
+        (0, userCache_1.clearAuthUserCache)();
+});
+userSchema.post('deleteOne', function () {
+    var _a, _b, _c;
+    const id = (_c = (_b = (_a = this).getQuery) === null || _b === void 0 ? void 0 : _b.call(_a)) === null || _c === void 0 ? void 0 : _c._id;
+    if (id)
+        (0, userCache_1.invalidateAuthUserCache)(id);
+    else
+        (0, userCache_1.clearAuthUserCache)();
+});
+// Indexes for fast login / OTP / dashboard queries
+// Non-unique sparse index on phone (intentionally non-unique — see scripts/drop-phone-index.ts)
+userSchema.index({ phone: 1 }, { sparse: true });
+userSchema.index({ role: 1, createdAt: -1 });
+userSchema.index({ createdAt: -1 });
 exports.User = mongoose_1.default.model('User', userSchema);

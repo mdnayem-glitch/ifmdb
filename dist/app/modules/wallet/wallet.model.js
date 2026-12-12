@@ -241,10 +241,14 @@ walletTransactionSchema.index({ type: 1 });
 walletTransactionSchema.index({ status: 1 });
 walletTransactionSchema.index({ availableAt: 1 });
 walletTransactionSchema.index({ createdAt: -1 });
+walletTransactionSchema.index({ type: 1, status: 1, createdAt: -1 });
+walletTransactionSchema.index({ userId: 1, status: 1, type: 1, createdAt: -1 });
 withdrawalRequestSchema.index({ walletId: 1 });
 withdrawalRequestSchema.index({ userId: 1 });
 withdrawalRequestSchema.index({ status: 1 });
 withdrawalRequestSchema.index({ createdAt: -1 });
+withdrawalRequestSchema.index({ status: 1, createdAt: -1 });
+withdrawalRequestSchema.index({ userId: 1, status: 1, createdAt: -1 });
 // Export models
 exports.Wallet = mongoose_1.default.model('Wallet', walletSchema);
 exports.WalletTransaction = mongoose_1.default.model('WalletTransaction', walletTransactionSchema);

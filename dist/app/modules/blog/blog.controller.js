@@ -14,6 +14,7 @@ const blog_model_1 = require("./blog.model");
 const blog_validation_1 = require("./blog.validation");
 const appError_1 = require("../../errors/appError");
 const cloudinary_1 = require("../../config/cloudinary");
+const lean_1 = require("../../utils/lean");
 // import cloudinary from "../../config/cloudinary";
 // Get all blogs
 const getBlogs = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
@@ -29,7 +30,7 @@ const getBlogs = (req, res, next) => __awaiter(void 0, void 0, void 0, function*
             query.status = 'Inactive';
         }
         // Get blogs
-        const blogs = yield blog_model_1.Blog.find(query).sort({ createdAt: -1 });
+        const blogs = (0, lean_1.formatISTTimestampsList)(yield blog_model_1.Blog.find(query).sort({ createdAt: -1 }).lean({ defaults: true }));
         res.json({
             success: true,
             statusCode: 200,
@@ -48,7 +49,7 @@ const getBlogById = (req, res, next) => __awaiter(void 0, void 0, void 0, functi
     try {
         const { id } = req.params;
         // Find blog
-        const blog = yield blog_model_1.Blog.findOne({ _id: id, isDeleted: false });
+        const blog = (0, lean_1.formatISTTimestamps)(yield blog_model_1.Blog.findOne({ _id: id, isDeleted: false }).lean({ defaults: true }));
         if (!blog) {
             next(new appError_1.appError("Blog not found", 404));
             return;

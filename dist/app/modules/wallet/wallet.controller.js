@@ -112,95 +112,73 @@ const getWalletStats = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void
     }
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const startOfWeek = new Date(now.setDate(now.getDate() - now.getDay()));
+    const startOfWeek = new Date(now);
+    startOfWeek.setDate(startOfWeek.getDate() - startOfWeek.getDay());
     startOfWeek.setHours(0, 0, 0, 0);
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
     const startOfYear = new Date(now.getFullYear(), 0, 1);
-    // Get earnings for different periods
-    const [dailyEarnings, weeklyEarnings, monthlyEarnings, yearlyEarnings] = yield Promise.all([
+    const userObjectId = new mongoose_1.default.Types.ObjectId(user._id);
+    // Consolidate 8 sequential queries into 3 parallel queries
+    const [txFacetResult, recentTransactions, pendingWithdrawalAgg] = yield Promise.all([
         wallet_model_1.WalletTransaction.aggregate([
             {
                 $match: {
-                    userId: new mongoose_1.default.Types.ObjectId(user._id),
+                    userId: userObjectId,
                     type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
                     status: 'completed',
-                    createdAt: { $gte: startOfDay }
-                }
+                },
             },
-            { $group: { _id: null, total: { $sum: '$netAmount' } } }
+            {
+                $facet: {
+                    periods: [
+                        {
+                            $group: {
+                                _id: null,
+                                daily: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfDay] }, '$netAmount', 0] },
+                                },
+                                weekly: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfWeek] }, '$netAmount', 0] },
+                                },
+                                monthly: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfMonth] }, '$netAmount', 0] },
+                                },
+                                yearly: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfYear] }, '$netAmount', 0] },
+                                },
+                            },
+                        },
+                    ],
+                    byService: [
+                        {
+                            $group: {
+                                _id: '$serviceType',
+                                total: { $sum: '$netAmount' },
+                                count: { $sum: 1 },
+                            },
+                        },
+                    ],
+                },
+            },
         ]),
-        wallet_model_1.WalletTransaction.aggregate([
-            {
-                $match: {
-                    userId: new mongoose_1.default.Types.ObjectId(user._id),
-                    type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-                    status: 'completed',
-                    createdAt: { $gte: startOfWeek }
-                }
-            },
-            { $group: { _id: null, total: { $sum: '$netAmount' } } }
-        ]),
-        wallet_model_1.WalletTransaction.aggregate([
-            {
-                $match: {
-                    userId: new mongoose_1.default.Types.ObjectId(user._id),
-                    type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-                    status: 'completed',
-                    createdAt: { $gte: startOfMonth }
-                }
-            },
-            { $group: { _id: null, total: { $sum: '$netAmount' } } }
-        ]),
-        wallet_model_1.WalletTransaction.aggregate([
-            {
-                $match: {
-                    userId: new mongoose_1.default.Types.ObjectId(user._id),
-                    type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-                    status: 'completed',
-                    createdAt: { $gte: startOfYear }
-                }
-            },
-            { $group: { _id: null, total: { $sum: '$netAmount' } } }
-        ])
-    ]);
-    // Get earnings by service type
-    const earningsByService = yield wallet_model_1.WalletTransaction.aggregate([
-        {
-            $match: {
-                userId: new mongoose_1.default.Types.ObjectId(user._id),
-                type: { $in: ['credit', 'pending_credit', 'pending_to_available'] },
-                status: 'completed'
-            }
-        },
-        {
-            $group: {
-                _id: '$serviceType',
-                total: { $sum: '$netAmount' },
-                count: { $sum: 1 }
-            }
-        }
-    ]);
-    // Get recent transactions
-    const recentTransactions = yield wallet_model_1.WalletTransaction.find({ userId: user._id })
-        .sort({ createdAt: -1 })
-        .limit(10);
-    // Get pending withdrawals count and amount
-    const [pendingWithdrawals, pendingWithdrawalAmountAgg] = yield Promise.all([
-        wallet_model_1.WithdrawalRequest.countDocuments({
-            userId: user._id,
-            status: { $in: ['pending', 'processing'] }
-        }),
+        wallet_model_1.WalletTransaction.find({ userId: user._id })
+            .sort({ createdAt: -1 })
+            .limit(10)
+            .lean({ defaults: true }),
         wallet_model_1.WithdrawalRequest.aggregate([
             {
                 $match: {
-                    userId: new mongoose_1.default.Types.ObjectId(user._id),
+                    userId: userObjectId,
                     status: { $in: ['pending', 'processing'] },
-                }
+                },
             },
-            { $group: { _id: null, total: { $sum: '$amount' } } }
-        ])
+            { $group: { _id: null, count: { $sum: 1 }, total: { $sum: '$amount' } } },
+        ]),
     ]);
-    const pendingWithdrawalAmount = ((_b = pendingWithdrawalAmountAgg[0]) === null || _b === void 0 ? void 0 : _b.total) || 0;
+    const periods = ((_c = (_b = txFacetResult[0]) === null || _b === void 0 ? void 0 : _b.periods) === null || _c === void 0 ? void 0 : _c[0]) || {};
+    const earningsByService = ((_d = txFacetResult[0]) === null || _d === void 0 ? void 0 : _d.byService) || [];
+    const pendingWithdrawals = ((_e = pendingWithdrawalAgg[0]) === null || _e === void 0 ? void 0 : _e.count) || 0;
+    const pendingWithdrawalAmount = ((_f = pendingWithdrawalAgg[0]) === null || _f === void 0 ? void 0 : _f.total) || 0;
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
@@ -208,10 +186,10 @@ const getWalletStats = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void
         data: {
             wallet,
             earnings: {
-                daily: ((_c = dailyEarnings[0]) === null || _c === void 0 ? void 0 : _c.total) || 0,
-                weekly: ((_d = weeklyEarnings[0]) === null || _d === void 0 ? void 0 : _d.total) || 0,
-                monthly: ((_e = monthlyEarnings[0]) === null || _e === void 0 ? void 0 : _e.total) || 0,
-                yearly: ((_f = yearlyEarnings[0]) === null || _f === void 0 ? void 0 : _f.total) || 0
+                daily: periods.daily || 0,
+                weekly: periods.weekly || 0,
+                monthly: periods.monthly || 0,
+                yearly: periods.yearly || 0,
             },
             earningsByService: earningsByService.reduce((acc, item) => {
                 acc[item._id || 'other'] = { total: item.total, count: item.count };
@@ -951,81 +929,76 @@ const processWithdrawal = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(v
 }));
 // Get Admin Wallet Stats
 const getAdminWalletStats = (0, catchAsync_1.catchAsync)((req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a, _b, _c, _d;
+    var _a, _b, _c;
     const now = new Date();
     const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-    // Get platform earnings (admin's share from platform fees)
-    const [totalPlatformEarnings, dailyPlatformEarnings, monthlyPlatformEarnings, totalVendorPayouts, pendingWithdrawals, totalVendors] = yield Promise.all([
+    // Consolidate platform fee + withdrawal aggregations into 3 parallel queries
+    const [txFacetResult, withdrawalAgg, totalVendors] = yield Promise.all([
         wallet_model_1.WalletTransaction.aggregate([
+            { $match: { type: 'platform_fee', status: 'completed' } },
             {
-                $match: {
-                    type: 'platform_fee',
-                    status: 'completed'
-                }
+                $facet: {
+                    totals: [
+                        {
+                            $group: {
+                                _id: null,
+                                total: { $sum: '$amount' },
+                                daily: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfDay] }, '$amount', 0] },
+                                },
+                                monthly: {
+                                    $sum: { $cond: [{ $gte: ['$createdAt', startOfMonth] }, '$amount', 0] },
+                                },
+                            },
+                        },
+                    ],
+                    byService: [
+                        {
+                            $group: {
+                                _id: '$serviceType',
+                                total: { $sum: '$amount' },
+                                count: { $sum: 1 },
+                            },
+                        },
+                    ],
+                },
             },
-            { $group: { _id: null, total: { $sum: '$amount' } } }
-        ]),
-        wallet_model_1.WalletTransaction.aggregate([
-            {
-                $match: {
-                    type: 'platform_fee',
-                    status: 'completed',
-                    createdAt: { $gte: startOfDay }
-                }
-            },
-            { $group: { _id: null, total: { $sum: '$amount' } } }
-        ]),
-        wallet_model_1.WalletTransaction.aggregate([
-            {
-                $match: {
-                    type: 'platform_fee',
-                    status: 'completed',
-                    createdAt: { $gte: startOfMonth }
-                }
-            },
-            { $group: { _id: null, total: { $sum: '$amount' } } }
         ]),
         wallet_model_1.WithdrawalRequest.aggregate([
+            { $match: { status: { $in: ['completed', 'pending'] } } },
             {
-                $match: { status: 'completed' }
+                $group: {
+                    _id: null,
+                    totalVendorPayouts: {
+                        $sum: { $cond: [{ $eq: ['$status', 'completed'] }, '$amount', 0] },
+                    },
+                    pendingWithdrawals: {
+                        $sum: { $cond: [{ $eq: ['$status', 'pending'] }, 1, 0] },
+                    },
+                },
             },
-            { $group: { _id: null, total: { $sum: '$amount' } } }
         ]),
-        wallet_model_1.WithdrawalRequest.countDocuments({ status: 'pending' }),
-        wallet_model_1.Wallet.countDocuments({ userType: 'vendor' })
+        wallet_model_1.Wallet.countDocuments({ userType: 'vendor' }),
     ]);
-    // Platform fee breakdown by service
-    const platformFeeByService = yield wallet_model_1.WalletTransaction.aggregate([
-        {
-            $match: {
-                type: 'platform_fee',
-                status: 'completed'
-            }
-        },
-        {
-            $group: {
-                _id: '$serviceType',
-                total: { $sum: '$amount' },
-                count: { $sum: 1 }
-            }
-        }
-    ]);
+    const totals = ((_b = (_a = txFacetResult[0]) === null || _a === void 0 ? void 0 : _a.totals) === null || _b === void 0 ? void 0 : _b[0]) || {};
+    const platformFeeByService = ((_c = txFacetResult[0]) === null || _c === void 0 ? void 0 : _c.byService) || [];
+    const w = withdrawalAgg[0] || {};
     return (0, sendResponse_1.sendResponse)(res, {
         statusCode: http_status_1.default.OK,
         success: true,
         message: 'Admin wallet stats retrieved successfully',
         data: {
-            totalPlatformEarnings: ((_a = totalPlatformEarnings[0]) === null || _a === void 0 ? void 0 : _a.total) || 0,
-            dailyPlatformEarnings: ((_b = dailyPlatformEarnings[0]) === null || _b === void 0 ? void 0 : _b.total) || 0,
-            monthlyPlatformEarnings: ((_c = monthlyPlatformEarnings[0]) === null || _c === void 0 ? void 0 : _c.total) || 0,
-            totalVendorPayouts: ((_d = totalVendorPayouts[0]) === null || _d === void 0 ? void 0 : _d.total) || 0,
-            pendingWithdrawals,
+            totalPlatformEarnings: totals.total || 0,
+            dailyPlatformEarnings: totals.daily || 0,
+            monthlyPlatformEarnings: totals.monthly || 0,
+            totalVendorPayouts: w.totalVendorPayouts || 0,
+            pendingWithdrawals: w.pendingWithdrawals || 0,
             totalVendors,
             platformFeeByService: platformFeeByService.reduce((acc, item) => {
                 acc[item._id || 'other'] = { total: item.total, count: item.count };
                 return acc;
-            }, {})
+            }, {}),
         },
     });
 }));

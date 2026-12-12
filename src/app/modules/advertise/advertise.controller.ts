@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import { Advertise } from "./advertise.model";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 import {
   advertiseCreateValidation,
   advertiseUpdateValidation,
@@ -45,9 +46,13 @@ export const getAllAdvertisements = async (
   next: NextFunction,
 ) => {
   try {
-    const ads = await Advertise.find({ isDeleted: false }).sort({
-      createdAt: -1,
-    });
+    const ads = formatISTTimestampsList(
+      await Advertise.find({ isDeleted: false })
+        .sort({
+          createdAt: -1,
+        })
+        .lean({ defaults: true }),
+    );
     res.json({
       success: true,
       statusCode: 200,
@@ -65,10 +70,12 @@ export const getAdvertiseById = async (
   next: NextFunction,
 ) => {
   try {
-    const ad = await Advertise.findOne({
-      _id: req.params.id,
-      isDeleted: false,
-    });
+    const ad = formatISTTimestamps(
+      await Advertise.findOne({
+        _id: req.params.id,
+        isDeleted: false,
+      }).lean({ defaults: true }),
+    );
     if (!ad) return next(new appError("Advertisement not found", 404));
 
     res.json({

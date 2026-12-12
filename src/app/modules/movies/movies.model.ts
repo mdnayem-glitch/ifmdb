@@ -375,6 +375,13 @@ movieSchema.index({ PopularGenres: 1 });
 movieSchema.index({ PopularLanguages: 1 });
 movieSchema.index({ homeBanner: 1 });
 movieSchema.index({ sectionType: 1, order: 1 });
+// Compound indexes matching hot public/vendor list + sort + scheduler queries
+movieSchema.index({ isActive: 1, releaseDate: -1 });
+movieSchema.index({ isActive: 1, status: 1, releaseDate: -1 });
+movieSchema.index({ isActive: 1, homeSection: 1, order: 1 });
+movieSchema.index({ isActive: 1, homeBanner: 1, order: 1 });
+movieSchema.index({ vendorId: 1, releaseDate: -1 });
+movieSchema.index({ isScheduled: 1, isActive: 1, visibleUntil: 1 });
 
 // Pre-save middleware to calculate average rating
 movieSchema.pre("save", function (this: any, next) {

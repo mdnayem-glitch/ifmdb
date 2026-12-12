@@ -706,9 +706,16 @@ const options: swaggerJSDoc.Options = {
   ],
 };
 
-const specs = swaggerJSDoc(options);
+let cachedSpecs: object | null = null;
+const getSpecs = (): object => {
+  if (!cachedSpecs) {
+    cachedSpecs = swaggerJSDoc(options);
+  }
+  return cachedSpecs;
+};
 
 export const setupSwagger = (app: Application): void => {
+  if (!config.enable_swagger) return;
   // ElysiaJS-inspired modern Swagger UI with enhanced styling
   const customCss = `
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
@@ -1076,32 +1083,38 @@ export const setupSwagger = (app: Application): void => {
     }
   `;
 
-  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(specs, {
-    explorer: true,
-    customCss,
-    customSiteTitle: '🚀 Moviemart API Documentation',
-    customfavIcon: 'https://cdn-icons-png.flaticon.com/512/2721/2721297.png',
-    swaggerOptions: {
-      persistAuthorization: true,
-      displayRequestDuration: true,
-      filter: true,
-      tryItOutEnabled: true,
-      docExpansion: 'none',
-      defaultModelsExpandDepth: 2,
-      defaultModelExpandDepth: 2,
-      displayOperationId: false,
-      showExtensions: true,
-      showCommonExtensions: true,
-    },
-  }));
+  let uiHandler: any = null;
+  app.use('/api-docs', swaggerUi.serve, (req: any, res: any, next: any) => {
+    if (!uiHandler) {
+      uiHandler = swaggerUi.setup(getSpecs(), {
+        explorer: true,
+        customCss,
+        customSiteTitle: '🚀 Moviemart API Documentation',
+        customfavIcon: 'https://cdn-icons-png.flaticon.com/512/2721/2721297.png',
+        swaggerOptions: {
+          persistAuthorization: true,
+          displayRequestDuration: true,
+          filter: true,
+          tryItOutEnabled: true,
+          docExpansion: 'none',
+          defaultModelsExpandDepth: 2,
+          defaultModelExpandDepth: 2,
+          displayOperationId: false,
+          showExtensions: true,
+          showCommonExtensions: true,
+        },
+      });
+    }
+    return uiHandler(req, res, next);
+  });
 
   // JSON endpoint for the swagger spec
   app.get('/api-docs.json', (req, res) => {
     res.setHeader('Content-Type', 'application/json');
-    res.send(specs);
+    res.send(getSpecs());
   });
 
   console.log('📚 Swagger documentation available at:https://api.moviemart.org/api-docs');
 };
 
-export default specs;
+export default getSpecs;

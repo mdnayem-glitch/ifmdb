@@ -3,6 +3,7 @@ import { Banner } from "./banner.model";
 import { bannerValidation, bannerUpdateValidation } from "./banner.validation";
 import { appError } from "../../errors/appError";
 import { cloudinary } from "../../config/cloudinary";
+import { formatISTTimestamps, formatISTTimestampsList } from "../../utils/lean";
 
 type UploadedFiles = { [field: string]: Express.Multer.File[] };
 
@@ -101,7 +102,11 @@ export const getAllBanners = async (
     if (platform && platform !== "all")
       filter.platform = { $in: [platform, "both"] };
 
-    const banners = await Banner.find(filter).sort({ order: 1, createdAt: -1 });
+    const banners = formatISTTimestampsList(
+      await Banner.find(filter)
+        .sort({ order: 1, createdAt: -1 })
+        .lean({ defaults: true }),
+    );
 
     res.json({
       success: true,
@@ -122,10 +127,12 @@ export const getBannerById = async (
   next: NextFunction,
 ) => {
   try {
-    const banner = await Banner.findOne({
-      _id: req.params.id,
-      isDeleted: false,
-    });
+    const banner = formatISTTimestamps(
+      await Banner.findOne({
+        _id: req.params.id,
+        isDeleted: false,
+      }).lean({ defaults: true }),
+    );
     if (!banner) {
       next(new appError("Banner not found", 404));
       return;
@@ -150,7 +157,9 @@ export const updateBannerById = async (
     const banner = await Banner.findOne({
       _id: req.params.id,
       isDeleted: false,
-    });
+    })
+      .select("_id movieNameImg MovieBanner")
+      .lean();
     if (!banner) {
       await deleteUploads(req);
       next(new appError("Banner not found", 404));

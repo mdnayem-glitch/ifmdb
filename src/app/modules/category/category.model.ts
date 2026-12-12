@@ -29,4 +29,6 @@ const CategorySchema: Schema = new Schema(
   }
 );
 
+CategorySchema.index({ isDeleted: 1, createdAt: -1 });
+
 export const Category = mongoose.model<ICategory>('Category', CategorySchema);

@@ -6,6 +6,18 @@ import { EventBookingController } from "./event-booking.controller";
 import { EventBookingValidation } from "./event-booking.validation";
 import { RazorpayPaymentController } from "./razorpay-payment.controller";
 import { auth, optionalAuth } from "../../middlewares/authMiddleware";
+import { cachePublicGet } from "../../middlewares/cache";
+
+const cacheEventList = cachePublicGet({
+  ttlSec: 20,
+  tags: ["events"],
+  bypassPrivileged: true,
+});
+const cacheEventDetail = cachePublicGet({
+  ttlSec: 10,
+  tags: ["events"],
+  bypassPrivileged: true,
+});
 import * as TicketScannerController from "./ticket-scanner.controller";
 import * as TicketScannerValidation from "./ticket-scanner.validation";
 import { authenticateScanner } from "./ticket-scanner.middleware";
@@ -605,6 +617,7 @@ router.post(
 router.get(
   "/",
   optionalAuth(),
+  cacheEventList,
   validateRequest(EventValidation.getEventsValidation),
   EventController.getAllEvents,
 );
@@ -630,7 +643,7 @@ router.get(
  *       200:
  *         description: Upcoming events retrieved successfully
  */
-router.get("/upcoming", EventController.getUpcomingEvents);
+router.get("/upcoming", cacheEventList, EventController.getUpcomingEvents);
 
 /**
  * @swagger
@@ -659,7 +672,7 @@ router.get("/upcoming", EventController.getUpcomingEvents);
  *       200:
  *         description: Events by type retrieved successfully
  */
-router.get("/type/:type", EventController.getEventsByType);
+router.get("/type/:type", cacheEventList, EventController.getEventsByType);
 
 /**
  * @swagger
@@ -687,7 +700,7 @@ router.get("/type/:type", EventController.getEventsByType);
  *       200:
  *         description: Events by location retrieved successfully
  */
-router.get("/location/:city", EventController.getEventsByLocation);
+router.get("/location/:city", cacheEventList, EventController.getEventsByLocation);
 
 /**
  * @swagger
@@ -710,7 +723,7 @@ router.get("/location/:city", EventController.getEventsByLocation);
  *       200:
  *         description: Best events this week retrieved successfully
  */
-router.get("/best-this-week", EventController.getBestEventsThisWeek);
+router.get("/best-this-week", cacheEventList, EventController.getBestEventsThisWeek);
 
 /**
  * @swagger
@@ -738,7 +751,7 @@ router.get("/best-this-week", EventController.getBestEventsThisWeek);
  *       200:
  *         description: Events by category retrieved successfully
  */
-router.get("/category/:categoryId", EventController.getEventsByCategory);
+router.get("/category/:categoryId", cacheEventList, EventController.getEventsByCategory);
 
 /**
  * @swagger
@@ -766,7 +779,7 @@ router.get("/category/:categoryId", EventController.getEventsByCategory);
  *       200:
  *         description: Events by language retrieved successfully
  */
-router.get("/language/:eventLanguage", EventController.getEventsByLanguage);
+router.get("/language/:eventLanguage", cacheEventList, EventController.getEventsByLanguage);
 
 /**
  * @swagger
@@ -789,7 +802,7 @@ router.get("/language/:eventLanguage", EventController.getEventsByLanguage);
  *       200:
  *         description: Home banner events retrieved successfully
  */
-router.get("/home-banner", EventController.getHomeBannerEvents);
+router.get("/home-banner", cacheEventList, EventController.getHomeBannerEvents);
 
 /**
  * @swagger
@@ -829,7 +842,7 @@ router.get("/home-banner", EventController.getHomeBannerEvents);
  *       200:
  *         description: Home section events retrieved successfully
  */
-router.get("/home-section/:sectionId", EventController.getEventsByHomeSection);
+router.get("/home-section/:sectionId", cacheEventList, EventController.getEventsByHomeSection);
 
 /**
  * @swagger
@@ -1917,6 +1930,6 @@ router.delete(
  *       404:
  *         description: Event not found
  */
-router.get("/:id", optionalAuth(), EventController.getEventById);
+router.get("/:id", optionalAuth(), cacheEventDetail, EventController.getEventById);
 
 export const eventRouter = router;

@@ -1,6 +1,7 @@
 import express from 'express';
 import { SectionSettingsController } from './section-settings.controller';
 import { auth } from '../../middlewares/authMiddleware';
+import { cachePublicGet } from '../../middlewares/cache';
 
 const router = express.Router();
 
@@ -16,7 +17,11 @@ const router = express.Router();
  *       200:
  *         description: Section settings retrieved successfully
  */
-router.get('/', SectionSettingsController.getAllSectionSettings);
+router.get(
+  '/',
+  cachePublicGet({ ttlSec: 60, tags: ['section-settings'] }),
+  SectionSettingsController.getAllSectionSettings,
+);
 
 // ==================== SECTION DIVIDER ROUTES (Admin Only) ====================
 

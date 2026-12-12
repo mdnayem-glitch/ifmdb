@@ -40,4 +40,7 @@ const HomepageCategorySchema: Schema = new Schema(
   }
 );
 
+HomepageCategorySchema.index({ isDeleted: 1, isActive: 1, order: 1, createdAt: -1 });
+HomepageCategorySchema.index({ isDeleted: 1, order: 1, createdAt: -1 });
+
 export const HomepageCategory = mongoose.model<IHomepageCategory>('HomepageCategory', HomepageCategorySchema);

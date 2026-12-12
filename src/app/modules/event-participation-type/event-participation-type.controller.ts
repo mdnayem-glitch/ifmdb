@@ -66,7 +66,7 @@ const getActiveParticipationTypes = catchAsync(async (req: Request, res: Respons
 
 const getParticipationTypeById = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
-  const type = await EventParticipationType.findById(id);
+  const type = await EventParticipationType.findById(id).lean({ defaults: true });
   if (!type) {
     return sendResponse(res, {
       statusCode: httpStatus.NOT_FOUND,

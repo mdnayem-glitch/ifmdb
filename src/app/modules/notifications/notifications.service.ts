@@ -145,7 +145,7 @@ class NotificationService {
     const subscriptions = await ChannelSubscription.find({
       channelId: data.channelId,
       isNotificationEnabled: true
-    }).select('userId');
+    }).select('userId').lean();
 
     if (subscriptions.length === 0) {
       return { notificationsSent: 0, pushNotificationsSent: 0 };
@@ -216,7 +216,7 @@ class NotificationService {
       const deviceTokens = await UserDeviceToken.find({
         userId: { $in: userIds },
         isActive: true
-      }).select('deviceToken deviceType');
+      }).select('deviceToken deviceType').lean();
 
       if (deviceTokens.length === 0) {
         return 0;
@@ -331,7 +331,7 @@ class NotificationService {
     const tokens = await UserDeviceToken.find({
       userId,
       isActive: true
-    });
+    }).lean({ defaults: true });
     return tokens;
   }
 

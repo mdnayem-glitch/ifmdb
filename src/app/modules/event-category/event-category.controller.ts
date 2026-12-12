@@ -63,13 +63,14 @@ const getAllEventCategories = catchAsync(async (req: Request, res: Response) => 
   const sortOptions: any = {};
   sortOptions[sortBy as string] = sortOrder === 'desc' ? -1 : 1;
 
-  const categories = await EventCategory.find(filter)
-    .sort(sortOptions)
-    .skip(skip)
-    .limit(limitNum)
-    .lean();
-
-  const total = await EventCategory.countDocuments(filter);
+  const [categories, total] = await Promise.all([
+    EventCategory.find(filter)
+      .sort(sortOptions)
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    EventCategory.countDocuments(filter),
+  ]);
 
   sendResponse(res, {
     statusCode: httpStatus.OK,
@@ -119,7 +120,7 @@ const getComedyShowCategories = catchAsync(async (req: Request, res: Response) =
 const getEventCategoryById = catchAsync(async (req: Request, res: Response) => {
   const { id } = req.params;
   
-  const category = await EventCategory.findById(id);
+  const category = await EventCategory.findById(id).lean({ defaults: true });
   
   if (!category) {
     return sendResponse(res, {

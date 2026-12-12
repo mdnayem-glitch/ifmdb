@@ -14,6 +14,7 @@ const category_model_1 = require("./category.model");
 const category_validation_1 = require("./category.validation");
 const appError_1 = require("../../errors/appError");
 const cloudinary_1 = require("../../config/cloudinary");
+const lean_1 = require("../../utils/lean");
 const createCategory = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     var _a, _b;
     try {
@@ -61,7 +62,9 @@ const createCategory = (req, res, next) => __awaiter(void 0, void 0, void 0, fun
 exports.createCategory = createCategory;
 const getAllCategories = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const categories = yield category_model_1.Category.find({ isDeleted: false }).sort({ createdAt: -1 });
+        const categories = (0, lean_1.formatISTTimestampsList)(yield category_model_1.Category.find({ isDeleted: false })
+            .sort({ createdAt: -1 })
+            .lean({ defaults: true }));
         if (categories.length === 0) {
             next(new appError_1.appError("No categories found", 404));
             return;
@@ -81,10 +84,10 @@ const getAllCategories = (req, res, next) => __awaiter(void 0, void 0, void 0, f
 exports.getAllCategories = getAllCategories;
 const getCategoryById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const category = yield category_model_1.Category.findOne({
+        const category = (0, lean_1.formatISTTimestamps)(yield category_model_1.Category.findOne({
             _id: req.params.id,
-            isDeleted: false
-        });
+            isDeleted: false,
+        }).lean({ defaults: true }));
         if (!category) {
             next(new appError_1.appError("Category not found", 404));
             return;

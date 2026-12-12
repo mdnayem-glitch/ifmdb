@@ -27,6 +27,8 @@ const AdvertiseSchema: Schema = new Schema(
   },
 );
 
+AdvertiseSchema.index({ isDeleted: 1, createdAt: -1 });
+
 export const Advertise = mongoose.model<IAdvertise>(
   "Advertise",
   AdvertiseSchema,

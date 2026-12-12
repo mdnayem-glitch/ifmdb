@@ -11,6 +11,7 @@ var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, ge
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.deleteAdvertiseById = exports.updateAdvertiseById = exports.getAdvertiseById = exports.getAllAdvertisements = exports.createAdvertise = void 0;
 const advertise_model_1 = require("./advertise.model");
+const lean_1 = require("../../utils/lean");
 const advertise_validation_1 = require("./advertise.validation");
 const appError_1 = require("../../errors/appError");
 const createAdvertise = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
@@ -42,9 +43,11 @@ const createAdvertise = (req, res, next) => __awaiter(void 0, void 0, void 0, fu
 exports.createAdvertise = createAdvertise;
 const getAllAdvertisements = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const ads = yield advertise_model_1.Advertise.find({ isDeleted: false }).sort({
+        const ads = (0, lean_1.formatISTTimestampsList)(yield advertise_model_1.Advertise.find({ isDeleted: false })
+            .sort({
             createdAt: -1,
-        });
+        })
+            .lean({ defaults: true }));
         res.json({
             success: true,
             statusCode: 200,
@@ -59,10 +62,10 @@ const getAllAdvertisements = (req, res, next) => __awaiter(void 0, void 0, void 
 exports.getAllAdvertisements = getAllAdvertisements;
 const getAdvertiseById = (req, res, next) => __awaiter(void 0, void 0, void 0, function* () {
     try {
-        const ad = yield advertise_model_1.Advertise.findOne({
+        const ad = (0, lean_1.formatISTTimestamps)(yield advertise_model_1.Advertise.findOne({
             _id: req.params.id,
             isDeleted: false,
-        });
+        }).lean({ defaults: true }));
         if (!ad)
             return next(new appError_1.appError("Advertisement not found", 404));
         res.json({
