@@ -30,9 +30,9 @@ export const requestTiming = (req: Request, res: Response, next: NextFunction) =
     const durationMs = Number(process.hrtime.bigint() - startNs) / 1e6;
     if (durationMs >= config.slow_request_ms) {
       const cacheState = res.getHeader('X-Cache') || '-';
-      console.warn(
-        `[SLOW ${durationMs.toFixed(0)}ms] ${req.method} ${req.originalUrl} -> ${res.statusCode} (cache=${cacheState})`,
-      );
+      // console.warn(
+      //   `[SLOW ${durationMs.toFixed(0)}ms] ${req.method} ${req.originalUrl} -> ${res.statusCode} (cache=${cacheState})`,
+      // );
     }
   });
 
